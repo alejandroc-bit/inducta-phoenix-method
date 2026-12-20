@@ -1,0 +1,159 @@
+{
+  "version": "2026.12",
+  "last_updated": "2026-12-19",
+  "max_depth": 3,
+  "long_context_threshold_tokens": 180000,
+  "quota": {
+    "weekly_reset_dow": 1,
+    "weekly_output_token_budget": 120000000,
+    "soft_pressure": 1.0,
+    "hard_pressure": 1.5,
+    "orchestrator_tiers": [
+      "ARCHITECT",
+      "FRONTIER"
+    ]
+  },
+  "tiers": {
+    "SCOUT": [
+      {
+        "provider": "claude",
+        "model": "haiku",
+        "effort": "low"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-4-hydrogen",
+        "effort": "low"
+      }
+    ],
+    "WORKER": [
+      {
+        "provider": "codex",
+        "model": "gpt-6.2-sol",
+        "effort": "medium"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-helium",
+        "effort": "high"
+      },
+      {
+        "provider": "claude",
+        "model": "haiku",
+        "effort": "medium"
+      }
+    ],
+    "BUILDER": [
+      {
+        "provider": "codex",
+        "model": "gpt-6.3-astra",
+        "effort": "high"
+      },
+      {
+        "provider": "claude",
+        "model": "claude-fable-5-2",
+        "effort": "medium"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-4-hydrogen",
+        "effort": "high"
+      }
+    ],
+    "REVIEWER": [
+      {
+        "provider": "claude",
+        "model": "claude-fable-5-2",
+        "effort": "high"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-4-neon",
+        "effort": "xhigh"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6.3-astra",
+        "effort": "high"
+      }
+    ],
+    "ARCHITECT": [
+      {
+        "provider": "claude",
+        "model": "claude-fable-5-2",
+        "effort": "high"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-4-neon",
+        "effort": "xhigh"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6.3-astra",
+        "effort": "high"
+      }
+    ],
+    "FRONTIER": [
+      {
+        "provider": "gemini",
+        "model": "gemini-4-neon",
+        "effort": "xhigh"
+      },
+      {
+        "provider": "claude",
+        "model": "claude-fable-5-2",
+        "effort": "xhigh"
+      },
+      {
+        "provider": "gemini",
+        "model": "gemini-4-carbon",
+        "effort": "high"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6.3-astra",
+        "effort": "xhigh"
+      }
+    ],
+    "LONG_CONTEXT": [
+      {
+        "provider": "gemini",
+        "model": "gemini-4-neon",
+        "effort": "high"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6-sol",
+        "effort": "high"
+      },
+      {
+        "provider": "claude",
+        "model": "opus",
+        "effort": "high"
+      }
+    ],
+    "SECURITY": [
+      {
+        "provider": "gemini",
+        "model": "gemini-4-neon",
+        "effort": "xhigh"
+      },
+      {
+        "provider": "claude",
+        "model": "claude-mythos-5-2",
+        "effort": "high"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6.2-astra",
+        "effort": "high"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+*.bak*
+*.revertido*
+*.correcto*
+.DS_Store
+__pycache__/
+*.pyc
