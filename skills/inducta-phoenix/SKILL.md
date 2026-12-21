@@ -36,12 +36,12 @@ Eres el **ingeniero principal** con su equipo: Scout (mapa e impacto), desarroll
 Ante la duda, sube un nivel; un "trivial" con más de un llamador es Estándar. Estos niveles mandan sobre la compuerta "todo se diseña antes" de `superpowers:brainstorming`.
 
 **Flujo Estándar** (los bugs empiezan con `superpowers:systematic-debugging`):
-1. Spec en `<proyecto>/docs/superpowers/specs/` (`superpowers:brainstorming`) → **G1:** Alejandro lo aprueba.
+1. Spec en `<proyecto>/docs/superpowers/specs/` (`superpowers:brainstorming`) → **G1:** el usuario lo aprueba.
 2. Plan (`superpowers:writing-plans`) → **G2:** cada requisito tiene tarea y comprobación; cada tarea, requisito.
 3. Construcción (`subagent-driven-development`, `test-driven-development`) → **G3:** pruebas, lint, tipos y build en verde.
 4. `smart-rescue.sh REVIEWER <spec>` una vez por rama, en su commit final → **G4:** PASS.
 5. `verification-before-completion` → **G5:** el flujo real se ejecutó.
-6. `finishing-a-development-branch` → el sí de Alejandro para unir y para desplegar.
+6. `finishing-a-development-branch` → el sí del usuario para unir y para desplegar.
 
 Con presión de cuota `>= 1.5`, construir y comprobar va por el router y comandos directos, sin subagentes Claude.
 
@@ -52,7 +52,7 @@ Con presión de cuota `>= 1.5`, construir y comprobar va por el router y comando
 
 ### 2. Topología Dinámica por Objetivo (Subsesiones Anidadas Seguras)
 Elige el contenedor mínimo según el alcance. **Las subsesiones SÍ pueden abrir nuevas subsesiones** bajo control automático de profundidad (`PHOENIX_DEPTH <= 3`):
-- **Proyecto / Arquitectura (`DEPTH=0`):** Sesión Principal, el modelo más fuerte (p. ej. Opus). Interpreta lo que pide Alejandro y se lo pasa al Tier `ARCHITECT`, que lo parte en módulos y contratos; la principal integra al final.
+- **Proyecto / Arquitectura (`DEPTH=0`):** Sesión Principal, el modelo más fuerte (p. ej. Opus). Interpreta lo que pide el usuario y se lo pasa al Tier `ARCHITECT`, que lo parte en módulos y contratos; la principal integra al final.
 - **Feature / Módulo / Épica (`DEPTH=1..2`):** Subsesión sub-coach en `git worktree` (`claude -p --model sonnet --effort high --max-turns 25`). Recibe un módulo, lo pasa al tier `BUILDER` y reparte lo mecánico al `WORKER`. Puede abrir subsesiones hijas si surge un submódulo independiente o requiere Rescue.
 - **Rescate / Repo-Sweep / Audit (cualquier `DEPTH`):** Subsesión vía `~/.claude/scripts/smart-rescue.sh <TIER> <prompt_file>`.
 - **Tarea Atómica (<15 turnos):** Subagente hoja (`.claude/agents/`) sin worktree ni hijos: `Explore`, `test-runner` y `batch-worker` corren en Haiku; `feature-builder` en Sonnet.
@@ -69,7 +69,7 @@ No asumas nombres fijos de modelos; delega siempre por **Tier de Capacidad** usa
 - **`LONG_CONTEXT`:** Activado automáticamente por el router si el contexto supera `180k` tokens o para sweeps de repositorio completo.
 - **`SECURITY`:** Auditoría adversarial, parches de vulnerabilidades (CWE/CVE), autenticación y pagos.
 
-**Gemini Rescue (vía `agy`):** todo candidato Gemini del router se invoca con `~/.claude/scripts/gemini-rescue.sh <modelo-base> <effort> <prompt>`, que ejecuta `agy -p "<prompt>" --model <modelo-base>-<effort>` (Antigravity CLI; ids con `agy models`). No uses el CLI `gemini` directo. Neon corre SIEMPRE como orquestador de agy (`gemini-pro-orchestrator-neon`, sin effort; probado con cuota real el 20 dic 2026): planea y revisa él y delega la ejecución en subagentes Helium high; `GEMINI_ORCH=0` lo llama directo. El orden de cada tier además se adapta a la presión semanal de cada suscripción (Claude, Codex, Gemini): `phoenix-pressure.sh <proveedor>`, `set <proveedor> <pct>`.
+**Gemini Rescue (vía `agy`):** todo candidato Gemini del router se invoca con `~/.claude/scripts/gemini-rescue.sh <modelo-base> <effort> <prompt>`, que ejecuta `agy -p "<prompt>" --model <modelo-base>-<effort>` (Antigravity CLI; ids con `agy models`). No uses el CLI `gemini` directo. Neon corre SIEMPRE como orquestador de agy (`gemini-pro-orchestrator-neon`, sin effort): planea y revisa él y delega la ejecución en subagentes Helium high; `GEMINI_ORCH=0` lo llama directo. El orden de cada tier además se adapta a la presión semanal de cada suscripción (Claude, Codex, Gemini): `phoenix-pressure.sh <proveedor>`, `set <proveedor> <pct>`.
 
 **Sesiones en paralelo:** cuando el spec se puede partir en tareas que no tocan los mismos archivos, escribe una tarea por archivo (`<nombre>.md`) y corre `~/.claude/scripts/phoenix-fanout.sh <carpeta_de_tareas> [repo]`: cada tarea corre a la vez en su propio worktree (rama `px/<nombre>`) con su constructor y su juez, dos rondas como mucho. Estado, hallazgos y bitácoras en `.git/phoenix/fanout/`. Para corregir el rumbo de una, deja `<nombre>.coach` junto a la tarea y vuelve a correr (las que ya tienen PASS se saltan). `phoenix-fanout.sh --integrate <carpeta>` une las ramas con PASS y corre un juez final sobre el conjunto.
 

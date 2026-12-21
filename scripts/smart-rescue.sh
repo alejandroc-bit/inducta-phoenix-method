@@ -189,7 +189,7 @@ else
 fi
 
 # 5. Nadie se califica a sí mismo: el juez es SIEMPRE un proceso fresco, sin la conversación de quien escribió.
-#    Puede compartir modelo o proveedor con el autor (Alejandro, 20 dic 2026); manda el orden del tier.
+#    Puede compartir modelo o proveedor con el autor; manda el orden del tier.
 #    PHOENIX_AUTHOR ya no hace falta; se acepta por compatibilidad.
 if [ "$TIER" = "REVIEWER" ]; then
   case "${PHOENIX_AUTHOR:-}" in ""|claude|codex|gemini) ;; *) die "PHOENIX_AUTHOR inválido: $PHOENIX_AUTHOR" ;; esac
@@ -210,7 +210,7 @@ fi
 
 # 6. El juez trabaja en una copia desechable del commit; la carpeta real no se toca.
 if [ "$TIER" = "REVIEWER" ]; then
-  # Tope de rondas: tras N FAIL seguidos el juez ya no corre; decide el Coach (FRONTIER) o Alejandro.
+  # Tope de rondas: tras N FAIL seguidos el juez ya no corre; decide el Coach (FRONTIER) o el usuario.
   MAX_ROUNDS=${PHOENIX_MAX_ROUNDS:-2}
   [ "${PHOENIX_ROUNDS_RESET:-0}" = "1" ] && rm -f "$STATE/rounds-$BRANCH"
   ROUNDS=$(cat "$STATE/rounds-$BRANCH" 2>/dev/null || echo 0)

@@ -16,54 +16,78 @@ Lo usamos todos los días en [Inducta](https://inducta.io). Es nuestro primer ap
 
 ## Requisitos
 
-- Claude Code, `git`, `jq`, `rsync`, bash.
-- Opcionales, para el relevo: Codex CLI (`codex`) y Antigravity CLI (`agy`).
-- Los nombres de modelo de `phoenix-models.json` son los nuestros de hoy. Ajústalos a lo que tu cuenta tenga.
+- Requeridos (validados por `install.sh`): `git`, `jq`, `rsync` y `bash`.
+- CLIs de proveedores (opcionales): `claude`, `codex` y `agy`. Si falta alguno, `install.sh` avisa sin fallar; el router salta los que no estén en `PATH`.
+- `phoenix-models.json` puede ajustarse a los modelos disponibles en tu cuenta.
 
 ## Aviso de seguridad
 
-`gemini-rescue.sh` llama a `agy` con `--dangerously-skip-permissions`, y el constructor de Codex corre con `--sandbox=workspace-write`. Eso significa que un modelo ejecuta comandos sin pedirte permiso. Úsalo sólo en repositorios y máquinas donde eso sea aceptable, o quita esa bandera.
+`scripts/gemini-rescue.sh` invoca `agy` con `--dangerously-skip-permissions` (por diseño, necesario para que `agy` no interactivo ejecute comandos y revisiones) y el constructor de Codex corre con `--sandbox=workspace-write`. Por eso los modelos ejecutan comandos sin pedir confirmación; úsalo solo en repositorios y máquinas donde eso sea aceptable, o quita esa bandera.
 
 ## Estructura
 
-Las rutas replican `~/.claude`, así instalar es un rsync directo.
+Las rutas replican `~/.claude` (o `$CLAUDE_HOME`), así instalar es un `rsync` directo.
 
-- `scripts/`: el router (`smart-rescue.sh`, `gemini-rescue.sh`), compuertas y utilidades `phoenix-*.sh`, `aa-coding-index.py` y las pruebas.
+- `scripts/`: el router (`smart-rescue.sh`, `gemini-rescue.sh`), el recordatorio `UserPromptSubmit` (`scripts/phoenix-reminder.sh`), la guardia `phoenix-gh-guard.sh`, compuertas, utilidades `phoenix-*.sh`, `aa-coding-index.py` y las pruebas.
 - `phoenix-models.json`, `phoenix-principles.md`, `phoenix-reviewer.md`, `phoenix-spec-template.md`: configuración y reglas.
 - `skills/inducta-phoenix/`, `skills/inducta-phoenix-actualize/`: las skills.
-- `agents/`: Explore, batch-worker, feature-builder, logic-reviewer, test-runner.
-- `docs/CLAUDE-global-block.md`: el bloque que va en tu `~/.claude/CLAUDE.md`. No se instala solo; cópialo tú.
-- `MANIFEST`: lista única de archivos que usan `install.sh` y `pull-from-home.sh`.
+- `agents/`: `Explore`, `batch-worker`, `feature-builder`, `logic-reviewer`, `test-runner`.
+- `docs/CLAUDE-global-block.md`: bloque global que `install.sh` inserta y actualiza en `$DEST/CLAUDE.md` entre marcadores `<!-- INDUCTA-PHOENIX:BEGIN -->` y `<!-- INDUCTA-PHOENIX:END -->`.
+- `MANIFEST`: lista única de archivos que usan `install.sh`, `uninstall.sh` y `pull-from-home.sh`.
+- `install.sh` / `uninstall.sh`: instalador y desinstalador idempotentes con respaldos.
 
 ## Instalar
 
+```bash
+git clone <url> && cd inducta-phoenix-method && ./install.sh
 ```
-./install.sh --dry-run   # muestra qué cambiaría
-./install.sh             # copia a ~/.claude; respalda lo que cambia como *.bak-AAAA-MM-DD; no borra nada
-```
+
+Opciones y variables:
+
+- `./install.sh --dry-run`: muestra qué cambiaría sin escribir nada.
+- `./install.sh --force-models`: sobrescribe `phoenix-models.json` existente creando respaldo (`*.bak-AAAA-MM-DD`).
+- `CLAUDE_HOME`: directorio destino (por defecto `~/.claude`).
+
+Qué hace `install.sh`:
+
+1. Verifica dependencias requeridas (`git`, `jq`, `rsync`) y avisa si falta algún CLI (`claude`, `codex`, `agy`).
+2. Copia los archivos de `MANIFEST`.
+3. Protege `phoenix-models.json` si ya existe y fue editado, dejando la versión nueva en `phoenix-models.json.nuevo`.
+4. Registra en `settings.json` los dos hooks (`UserPromptSubmit` → `phoenix-reminder.sh` y `PreToolUse` con matcher `Bash` → `phoenix-gh-guard.sh`) sin duplicar ni tocar otros hooks o claves.
+5. Inserta o actualiza el bloque en `CLAUDE.md` entre `<!-- INDUCTA-PHOENIX:BEGIN -->` y `<!-- INDUCTA-PHOENIX:END -->`.
+
+Es idempotente y crea respaldos (`*.bak-AAAA-MM-DD`) sólo cuando cambia un archivo.
 
 ## Actualizar
 
-1. Edita en el repo.
-2. Corre las pruebas.
-3. `./install.sh`.
-4. `git commit`.
+```bash
+git pull && ./install.sh
+```
 
-Si editaste directo en `~/.claude`, `./pull-from-home.sh` trae esos cambios al repo.
+Si editaste `phoenix-models.json` en tu instalación, `install.sh` lo conserva y deja la versión nueva en `phoenix-models.json.nuevo` para que la compares; usa `./install.sh --force-models` si quieres sobrescribirlo (con respaldo). Si editaste otros archivos directo en `~/.claude`, `./pull-from-home.sh` trae esos cambios al repo.
+
+## Desinstalar
+
+```bash
+./uninstall.sh
+```
+
+Quita los dos hooks de Inducta Phoenix de `settings.json` y el bloque entre marcadores de `CLAUDE.md` (creando respaldo antes de modificar). **No borra los archivos copiados**: los lista en pantalla para que puedas eliminarlos manualmente si lo deseas.
 
 ## Pruebas
 
-```
+```bash
+bash install-test.sh
 scripts/phoenix-test.sh
 scripts/phoenix-gate-test.sh
 scripts/phoenix-fanout-test.sh
 ```
 
-No gastan cuota: los modelos son simulados. Deben terminar con `fallos: 0`. `phoenix-test.sh` lee `~/.claude/phoenix-models.json`, así que instala antes de correrla.
+No gastan cuota: usan modelos simulados y entornos temporales, y deben terminar con `fallos: 0`. `phoenix-test.sh` lee `~/.claude/phoenix-models.json`; puedes ejecutarla contra un `HOME` temporal ya instalado.
 
 ## Estado
 
-Las pruebas cubren el router con modelos simulados. Las sesiones en paralelo, el modo orquestador de Gemini (Neon siempre orquesta y delega en Helium; `GEMINI_ORCH=0` lo llama directo) y el orden adaptativo por cuota son nuevos y todavía tienen poco uso real.
+Las pruebas cubren el instalador y el router con modelos simulados. Las sesiones en paralelo, el modo orquestador de Gemini (Neon siempre orquesta y delega en Helium; `GEMINI_ORCH=0` lo llama directo) y el orden adaptativo por cuota son nuevos y todavía tienen poco uso real.
 
 ## Licencia
 
