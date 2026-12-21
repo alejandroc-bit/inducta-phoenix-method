@@ -2,7 +2,10 @@
 # phoenix-hooks.sh install|uninstall|status <repo>
 set -u
 die() { echo "phoenix-hooks: $*" >&2; exit 1; }
-body() { printf '#!/bin/sh\n# phoenix-pre-push-hook\nexec "$HOME/.claude/scripts/phoenix-pre-push.sh" "$@"\n'; }
+HERE=$(cd "$(dirname "$0")" && pwd -P) || die "sin ruta propia"
+PRE_PUSH="$HERE/phoenix-pre-push.sh"
+sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+body() { printf '#!/bin/sh\n# phoenix-pre-push-hook\nexec %s "$@"\n' "$(sq "$PRE_PUSH")"; }
 
 [ $# -eq 2 ] || die "uso: phoenix-hooks.sh install|uninstall|status <repo>"
 # Manda <repo>, no variables heredadas

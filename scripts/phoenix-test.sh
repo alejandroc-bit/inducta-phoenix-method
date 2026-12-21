@@ -106,8 +106,10 @@ SHA_NOW=$(g rev-parse HEAD); rm -f "$REPO/.git/phoenix/pass-$SHA_NOW"; mkdir "$R
 check "si no se puede registrar el PASS, falla" 1 "$(review)"; rmdir "$REPO/.git/phoenix/pass-$SHA_NOW"
 cp "$T/task.md" "$T/rel.md"
 check "prompt relativo a quien llama" 0 "$(cd "$T" && PHOENIX_DRY_RUN=1 "$ROUTER" SCOUT rel.md "$REPO" >/dev/null 2>&1; echo $?)"
-mkdir -p "$T/home/.claude/scripts"; cp "$HOME/.claude/phoenix-models.json" "$T/home/.claude/"
-check "sin archivo de principios no se construye" 1 "$(HOME="$T/home" "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1; echo $?)"
+mkdir -p "$T/noprinc/scripts"
+cp "$HERE/smart-rescue.sh" "$HERE/phoenix-pressure.sh" "$T/noprinc/scripts/"
+cp "$(dirname "$HERE")/phoenix-models.json" "$T/noprinc/"
+check "sin archivo de principios no se construye" 1 "$("$T/noprinc/scripts/smart-rescue.sh" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1; echo $?)"
 check "simulación sin carpeta temporal" 0 "$(TMPDIR=/no/existe PHOENIX_DRY_RUN=1 "$ROUTER" SCOUT "$T/task.md" "$REPO" >/dev/null 2>&1; echo $?)"
 (export GIT_DIR="$REPO/.git" GIT_WORK_TREE="$REPO"; review >/dev/null)
 check "GIT_DIR heredado no toca la carpeta real" rama "$(g symbolic-ref --short -q HEAD)"
@@ -169,10 +171,11 @@ check "PHOENIX_PRESSURE legado sigue aplicando a claude" "gemini,codex" \
 check "ledger registró intentos con salida" 1 "$([ -s "$T/ledger.tsv" ] && awk -F'\t' 'NF==4 && $1~/^[0-9]+$/ && $4~/^[0-9]+$/{ok=1} END{print ok+0}' "$T/ledger.tsv")"
 
 # --- phoenix-pressure.sh por proveedor sobre HOME temporal (sin tocar ~/.claude/phoenix-usage.json real)
-PBIN="$HERE/phoenix-pressure.sh"
 PHOME="$T/phome"
-mkdir -p "$PHOME/.claude/cache"
-cp "$HOME/.claude/phoenix-models.json" "$PHOME/.claude/"
+mkdir -p "$PHOME/.claude/cache" "$PHOME/.claude/scripts"
+cp "$HERE/phoenix-pressure.sh" "$PHOME/.claude/scripts/phoenix-pressure.sh"
+cp "$(dirname "$HERE")/phoenix-models.json" "$PHOME/.claude/"
+PBIN="$PHOME/.claude/scripts/phoenix-pressure.sh"
 pcall() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" "$PBIN" "$@" 2>"$T/perr"; }
 P_DEF=$(pcall)
 check "phoenix-pressure.sh sin arg imprime un número" 1 "$(awk -v v="$P_DEF" 'BEGIN{print (v ~ /^[0-9]+(\.[0-9]+)?$/) ? 1 : 0}')"

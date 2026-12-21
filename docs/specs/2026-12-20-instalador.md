@@ -15,3 +15,12 @@ Trabaja SOLO dentro de este repositorio (directorio actual). No escribas en ~/.c
 5. README: instalar = `git clone <url> && cd inducta-phoenix-method && ./install.sh`; actualizar = `git pull && ./install.sh`; desinstalar; requisitos.
 6. Prueba nueva `install-test.sh` en la raíz, sin red ni cuota, con HOME/CLAUDE_HOME temporales: instalación limpia, idempotencia, hooks ajenos preservados, models editado preservado, dry-run no escribe, uninstall. Y: instalación limpia + `PHOENIX_DRY_RUN=1 smart-rescue.sh SCOUT` funciona. Comprueba además que si `codex`/`agy` no están en PATH el router salta al siguiente candidato (con `claude` simulado); si hoy no lo hace, arréglalo con el cambio mínimo en smart-rescue.sh.
 Termina con `bash install-test.sh` y `bash scripts/phoenix-test.sh` (con HOME temporal ya instalado) en `fallos: 0`. Resume en 8 líneas.
+
+## Ronda 2: arreglos de raíz a hallazgos del juez (FAIL sobre ba4b100)
+Trabaja solo en este repo, con HOME/CLAUDE_HOME temporales, sin commit. Cada punto lleva su prueba en install-test.sh que falle antes del arreglo.
+1. Con `CLAUDE_HOME` distinto de `$HOME/.claude`, todo script instalado debe funcionar sin variables extra: cada script de `scripts/` que lea `$HOME/.claude` para archivos de Phoenix (registro, principios, revisor, scripts hermanos, cache, uso) resuelve su raíz desde la ubicación del propio script (padre de `scripts/`). Credenciales/datos de otros CLIs (`~/.codex`, `~/.claude/projects`) no cambian. Prueba: instalar en otro destino y correr `PHOENIX_DRY_RUN=1 smart-rescue.sh SCOUT` y `phoenix-pressure.sh`.
+2. `install.sh --dry-run` no escribe nada en disco, ni temporales, y funciona con `TMPDIR` inexistente.
+3. Migración de settings.json: hooks Phoenix (recordatorio inline o por script, guard) que apunten a otro destino o forma vieja se normalizan a exactamente UNO de cada, con la ruta actual; hooks ajenos intactos (también los que compartan grupo).
+4. CLAUDE.md: instalar/actualizar/desinstalar no cambia ni un byte del texto ajeno (incluye líneas en blanco previas al bloque y final sin salto). Prueba con `cmp`.
+5. La prueba del guard en destino con espacios falla si el comando está vacío.
+Termina con install-test.sh, phoenix-test.sh y phoenix-gate-test.sh en `fallos: 0`.

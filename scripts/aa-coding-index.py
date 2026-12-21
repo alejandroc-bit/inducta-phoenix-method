@@ -14,7 +14,8 @@ import json, re, sys, time, urllib.request
 from pathlib import Path
 
 URL = "https://artificialanalysis.ai/agents/coding-agents"
-CACHE = Path.home() / ".claude/cache/aa-coding-index.json"
+PHOENIX_ROOT = Path(__file__).resolve().parent.parent
+CACHE = PHOENIX_ROOT / "cache/aa-coding-index.json"
 # Arneses de un solo modelo nativo; Fusion/critic/routers se reportan aparte.
 PROVIDERS = {"Claude Code": "claude", "Codex": "codex", "Antigravity CLI": "gemini"}
 

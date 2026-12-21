@@ -13,9 +13,11 @@
 
 set -uo pipefail
 
-REGISTRY="${HOME}/.claude/phoenix-models.json"
-OVERRIDE="${HOME}/.claude/phoenix-usage.json"
-LEDGER="${PHOENIX_LEDGER:-${HOME}/.claude/cache/phoenix-ledger.tsv}"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)
+PHOENIX_ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
+REGISTRY="${PHOENIX_ROOT}/phoenix-models.json"
+OVERRIDE="${PHOENIX_ROOT}/phoenix-usage.json"
+LEDGER="${PHOENIX_LEDGER:-${PHOENIX_ROOT}/cache/phoenix-ledger.tsv}"
 CACHE_TTL=600
 
 valid_provider() {
@@ -27,9 +29,9 @@ valid_provider() {
 
 cache_for() {
   if [ "$1" = "claude" ]; then
-    echo "${HOME}/.claude/.phoenix-pressure.cache"
+    echo "${PHOENIX_ROOT}/.phoenix-pressure.cache"
   else
-    echo "${HOME}/.claude/.phoenix-pressure.cache.$1"
+    echo "${PHOENIX_ROOT}/.phoenix-pressure.cache.$1"
   fi
 }
 
@@ -254,7 +256,7 @@ PRESSURE=$(awk -v u="$USED_FRAC" -v e="$ELAPSED" 'BEGIN{
 
 # Si cayó al ledger (no es dato real), usar max(ledger, promedio de los otros con dato real).
 if [ "$FALLBACK_LEDGER" = "1" ]; then
-  SELF="${BASH_SOURCE[0]:-$0}"
+  SELF="${SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]:-$0}")"
   N_SUM="0"
   N_CNT=0
   N_FROM=""

@@ -74,6 +74,51 @@ atomic_write() {
   TMP_DST=""
 }
 
+ends_with_nl() {
+  local f="$1"
+  [ -s "$f" ] || return 1
+  local last nlx
+  last=$(tail -c 1 "$f"; printf 'x')
+  nlx=$(printf '\nx')
+  [ "$last" = "$nlx" ]
+}
+
+analyze_claude_md() {
+  awk -v begin="$BEGIN_MARK" -v end="$END_MARK" '
+    function count_literal(s, pat,    cnt, pos, plen) {
+      plen = length(pat)
+      if (plen == 0) return 0
+      cnt = 0
+      while ((pos = index(s, pat)) > 0) {
+        cnt++
+        s = substr(s, pos + plen)
+      }
+      return cnt
+    }
+    {
+      nbc = count_literal($0, begin)
+      if (nbc > 0) {
+        bc += nbc
+        if (bl == 0) {
+          bl = NR
+          b_eol = (length($0) >= length(begin) && substr($0, length($0) - length(begin) + 1) == begin) ? 1 : 0
+        }
+      }
+      nec = count_literal($0, end)
+      if (nec > 0) {
+        ec += nec
+        if (el == 0) {
+          el = NR
+          e_exact = ($0 == end) ? 1 : 0
+        }
+      }
+    }
+    END {
+      printf "%d %d %d %d %d %d\n", bc+0, ec+0, bl+0, el+0, b_eol+0, e_exact+0
+    }
+  ' "$1"
+}
+
 TMP_WORK=""
 TMP_DST=""
 cleanup() {
@@ -143,28 +188,35 @@ fi
 
 # --- 2. Bloque en $DEST/CLAUDE.md ---
 if [ -f "$CLAUDE_MD" ]; then
-  counts=$(awk -v begin="$BEGIN_MARK" -v end="$END_MARK" '
-    $0 == begin { bc++; if (bl == 0) bl = NR }
-    $0 == end   { ec++; if (el == 0) el = NR }
-    END { printf "%d %d %d %d\n", bc+0, ec+0, bl+0, el+0 }
-  ' "$CLAUDE_MD")
-  read -r b_cnt e_cnt b_line e_line <<EOF
-$counts
-EOF
+  counts=$(analyze_claude_md "$CLAUDE_MD")
+  set -- $counts
+  b_cnt=$1
+  e_cnt=$2
+  b_line=$3
+  e_line=$4
+  b_eol=$5
+  e_exact=$6
 
-  if [ "$b_cnt" -eq 1 ] && [ "$e_cnt" -eq 1 ] && [ "$b_line" -lt "$e_line" ]; then
-    awk -v b_line="$b_line" -v e_line="$e_line" '
+  if [ "$b_cnt" -eq 1 ] && [ "$e_cnt" -eq 1 ] && [ "$b_line" -lt "$e_line" ] && [ "$b_eol" -eq 1 ] && [ "$e_exact" -eq 1 ]; then
+    has_nl=0
+    if ends_with_nl "$CLAUDE_MD"; then
+      has_nl=1
+    fi
+    awk -v begin="$BEGIN_MARK" -v b_line="$b_line" -v e_line="$e_line" -v has_nl="$has_nl" '
       { lines[NR] = $0 }
       END {
         total = NR
-        start = b_line
-        stop = e_line
-        if (b_line > 1 && lines[b_line - 1] == "" && (e_line == total || (e_line < total && lines[e_line + 1] == ""))) {
-          start = b_line - 1
+        for (i = 1; i < b_line; i++) {
+          printf "%s\n", lines[i]
         }
-        for (i = 1; i <= total; i++) {
-          if (i < start || i > stop) {
-            print lines[i]
+        pos = index(lines[b_line], begin)
+        if (pos > 1) {
+          printf "%s", substr(lines[b_line], 1, pos - 1)
+        }
+        for (i = e_line + 1; i <= total; i++) {
+          printf "%s", lines[i]
+          if (i < total || has_nl) {
+            printf "\n"
           }
         }
       }

@@ -9,15 +9,17 @@
 set -uo pipefail
 # Variables de git heredadas apuntarían el checkout y la limpieza del juez a la carpeta real.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)
+PHOENIX_ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
 
 TIER="${1:-FRONTIER}"
 PROMPT_FILE="${2:-}"
 WORK_DIR="${3:-$(pwd)}"
-REGISTRY="${HOME}/.claude/phoenix-models.json"
+REGISTRY="${PHOENIX_ROOT}/phoenix-models.json"
 die() { echo "[ERROR] $*" >&2; exit 1; }
 
 # Proveedor que acaba de quedarse sin cuota: se salta un rato en vez de perder el intento cada vez.
-COOL_DIR="${PHOENIX_COOLDOWN_DIR:-$HOME/.claude/cache}"
+COOL_DIR="${PHOENIX_COOLDOWN_DIR:-${PHOENIX_ROOT}/cache}"
 COOL_MIN=${PHOENIX_COOLDOWN_MIN:-30}
 cooling() { [ -n "$(find "$COOL_DIR/phoenix-cooldown-$1" -mmin "-$COOL_MIN" 2>/dev/null)" ]; }
 mark_quota() {  # $1 = proveedor; lee $OUT y $ERRLOG del intento que falló
@@ -105,7 +107,7 @@ if [ "$TIER" = "REVIEWER" ]; then
     SPEC_HASH="trivial"
     CONTRACT=$(git log --format='- %s%n%b' "$BASE_SHA..HEAD")
   fi
-  RULES=$(cat "${HOME}/.claude/phoenix-reviewer.md") && [ -n "$RULES" ] || die "Falta phoenix-reviewer.md."
+  RULES=$(cat "${PHOENIX_ROOT}/phoenix-reviewer.md") && [ -n "$RULES" ] || die "Falta phoenix-reviewer.md."
   PROMPT="$RULES
 
 Base: $BASE_SHA
@@ -128,7 +130,7 @@ else
   # 2b. Principios para quien escribe (Codex y Gemini no cargan los plugins de Claude).
   PROMPT=$(cat "$PROMPT_FILE")
   if { [ "$TIER" = "WORKER" ] || [ "$TIER" = "BUILDER" ]; } && [ "${PHOENIX_DRY_RUN:-0}" != "1" ]; then
-    PRINCIPLES=$(cat "${HOME}/.claude/phoenix-principles.md") || die "Falta phoenix-principles.md."
+    PRINCIPLES=$(cat "${PHOENIX_ROOT}/phoenix-principles.md") || die "Falta phoenix-principles.md."
     PROMPT="$PRINCIPLES
 
 $PROMPT"
@@ -144,7 +146,7 @@ fi
 
 # 4. Reordenamiento adaptativo por presión de cuota de cada proveedor (claude, codex, gemini).
 #    puntaje(i) = i*W + P + (P>=soft ? 10 : 0); se excluyen P >= hard salvo que no quede ninguno.
-case "$0" in /*) PRESSURE_BIN="$(dirname "$0")/phoenix-pressure.sh" ;; *) PRESSURE_BIN="${HOME}/.claude/scripts/phoenix-pressure.sh" ;; esac
+PRESSURE_BIN="${SCRIPT_DIR}/phoenix-pressure.sh"
 SOFT=$(jq -r '.quota.soft_pressure // 1.0' "$REGISTRY")
 HARD=$(jq -r '.quota.hard_pressure // 1.5' "$REGISTRY")
 RANK_WEIGHT=$(jq -r '.quota.rank_weight // 0.3' "$REGISTRY")
@@ -263,12 +265,12 @@ while IFS= read -r entry; do
   # Codex siempre limitado a la carpeta de trabajo, mande lo que mande ~/.codex/config.toml.
   case "$PROVIDER" in
     codex)  OUT=$(codex exec --model "$MODEL" -c "model_reasoning_effort=\"$EFFORT\"" --sandbox=workspace-write "$PROMPT" 2>"$ERRLOG" </dev/null); STATUS=$? ;;
-    gemini) OUT=$("$HOME/.claude/scripts/gemini-rescue.sh" "$MODEL" "$EFFORT" "$PROMPT" 2>"$ERRLOG" </dev/null); STATUS=$? ;;  # Gemini Rescue vía agy
+    gemini) OUT=$("${SCRIPT_DIR}/gemini-rescue.sh" "$MODEL" "$EFFORT" "$PROMPT" 2>"$ERRLOG" </dev/null); STATUS=$? ;;  # Gemini Rescue vía agy
     claude) OUT=$(claude -p "$PROMPT" --model "$MODEL" --effort "$EFFORT" ${CLAUDE_RO[@]+"${CLAUDE_RO[@]}"} --max-turns "$CLAUDE_TURNS" 2>"$ERRLOG" </dev/null); STATUS=$? ;;
     *)      continue ;;
   esac
   # Ledger local de salida por proveedor (nunca aborta el router).
-  [ -n "$OUT" ] && { _L="${PHOENIX_LEDGER:-$HOME/.claude/cache/phoenix-ledger.tsv}"; mkdir -p "$(dirname "$_L")" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$PROVIDER" "$TIER" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" >> "$_L" 2>/dev/null || true; }
+  [ -n "$OUT" ] && { _L="${PHOENIX_LEDGER:-${PHOENIX_ROOT}/cache/phoenix-ledger.tsv}"; mkdir -p "$(dirname "$_L")" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$PROVIDER" "$TIER" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" >> "$_L" 2>/dev/null || true; }
 
   # Quien escribió, queda anotado (aunque luego haya fallado).
   if [ -n "$BEFORE" ] && [ "$(snapshot)" != "$BEFORE" ]; then

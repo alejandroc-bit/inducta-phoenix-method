@@ -5,7 +5,7 @@ set -u
 
 REPO=$(cd "$(dirname "$0")" && pwd -P)
 T=$(mktemp -d "${TMPDIR:-/tmp}/phoenix-install-test.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+trap 'chmod -R u+w "$T" 2>/dev/null || true; rm -rf "$T"' EXIT
 
 unset PHOENIX_DEPTH PHOENIX_AUTHOR PHOENIX_BASE PHOENIX_DRY_RUN PHOENIX_PRESSURE PHOENIX_PRESSURE_CLAUDE PHOENIX_PRESSURE_CODEX PHOENIX_PRESSURE_GEMINI
 
@@ -81,6 +81,48 @@ check "2. dry-run con models editado: no crea respaldos" "$DRY2_BAK_BEFORE" "$DR
 DRY2_VER=$(jq -r '.version' "$DRY2_DEST/phoenix-models.json")
 check "2. dry-run con models editado: conserva versión custom" "custom" "$DRY2_VER"
 
+DRY_NOTMP_TMP="$T/no-existe-tmpdir"
+DRY_NOTMP_DEST="$T/dry-notmp/.claude"
+DRY_NOTMP1_RC=0
+TMPDIR="$DRY_NOTMP_TMP" HOME="$T/dry-notmp" CLAUDE_HOME="$DRY_NOTMP_DEST" /bin/bash "$REPO/install.sh" --dry-run >"$T/dry-notmp1.out" 2>"$T/dry-notmp1.err" || DRY_NOTMP1_RC=$?
+check "2. dry-run sin TMPDIR (destino inexistente): exit 0" "0" "$DRY_NOTMP1_RC"
+[ ! -e "$DRY_NOTMP_DEST" ] && DRY_NOTMP1_DEST_CLEAN=1 || DRY_NOTMP1_DEST_CLEAN=0
+check "2. dry-run sin TMPDIR (destino inexistente): no crea destino" "1" "$DRY_NOTMP1_DEST_CLEAN"
+[ ! -e "$DRY_NOTMP_TMP" ] && DRY_NOTMP1_TMP_CLEAN=1 || DRY_NOTMP1_TMP_CLEAN=0
+check "2. dry-run sin TMPDIR (destino inexistente): no crea TMPDIR" "1" "$DRY_NOTMP1_TMP_CLEAN"
+
+DRY_NOTMP2_BAK_BEFORE=$(count_backups "$DRY2_DEST")
+DRY_NOTMP2_RC=0
+TMPDIR="$DRY_NOTMP_TMP" HOME="$T/dry2" CLAUDE_HOME="$DRY2_DEST" /bin/bash "$REPO/install.sh" --dry-run >"$T/dry-notmp2.out" 2>"$T/dry-notmp2.err" || DRY_NOTMP2_RC=$?
+check "2. dry-run sin TMPDIR (destino instalado): exit 0" "0" "$DRY_NOTMP2_RC"
+[ ! -e "$DRY_NOTMP_TMP" ] && DRY_NOTMP2_TMP_CLEAN=1 || DRY_NOTMP2_TMP_CLEAN=0
+check "2. dry-run sin TMPDIR (destino instalado): no crea TMPDIR" "1" "$DRY_NOTMP2_TMP_CLEAN"
+[ ! -e "$DRY2_DEST/phoenix-models.json.nuevo" ] && DRY_NOTMP2_NONUEVO=1 || DRY_NOTMP2_NONUEVO=0
+check "2. dry-run sin TMPDIR (destino instalado): no crea .nuevo" "1" "$DRY_NOTMP2_NONUEVO"
+DRY_NOTMP2_BAK_AFTER=$(count_backups "$DRY2_DEST")
+check "2. dry-run sin TMPDIR (destino instalado): no crea respaldos" "$DRY_NOTMP2_BAK_BEFORE" "$DRY_NOTMP2_BAK_AFTER"
+
+DRY_RO_TMP="$T/ro-tmp"
+DRY_RO_DEST="$T/dry-ro/.claude"
+mkdir -p "$DRY_RO_TMP"
+chmod 555 "$DRY_RO_TMP"
+DRY_RO1_RC=0
+TMPDIR="$DRY_RO_TMP" HOME="$T/dry-ro" CLAUDE_HOME="$DRY_RO_DEST" /bin/bash "$REPO/install.sh" --dry-run >"$T/dry-ro1.out" 2>"$T/dry-ro1.err" || DRY_RO1_RC=$?
+DRY_RO2_BAK_BEFORE=$(count_backups "$DRY2_DEST")
+DRY_RO2_RC=0
+TMPDIR="$DRY_RO_TMP" HOME="$T/dry2" CLAUDE_HOME="$DRY2_DEST" /bin/bash "$REPO/install.sh" --dry-run >"$T/dry-ro2.out" 2>"$T/dry-ro2.err" || DRY_RO2_RC=$?
+DRY_RO_ENTRIES=$(ls -A "$DRY_RO_TMP" 2>/dev/null | wc -l | tr -d ' ')
+chmod 755 "$DRY_RO_TMP"
+check "2. dry-run con TMPDIR read-only (destino inexistente): exit 0" "0" "$DRY_RO1_RC"
+[ ! -e "$DRY_RO_DEST" ] && DRY_RO1_DEST_CLEAN=1 || DRY_RO1_DEST_CLEAN=0
+check "2. dry-run con TMPDIR read-only (destino inexistente): no crea destino" "1" "$DRY_RO1_DEST_CLEAN"
+check "2. dry-run con TMPDIR read-only (destino instalado): exit 0" "0" "$DRY_RO2_RC"
+[ ! -e "$DRY2_DEST/phoenix-models.json.nuevo" ] && DRY_RO2_NONUEVO=1 || DRY_RO2_NONUEVO=0
+check "2. dry-run con TMPDIR read-only (destino instalado): no crea .nuevo" "1" "$DRY_RO2_NONUEVO"
+DRY_RO2_BAK_AFTER=$(count_backups "$DRY2_DEST")
+check "2. dry-run con TMPDIR read-only (destino instalado): no crea respaldos" "$DRY_RO2_BAK_BEFORE" "$DRY_RO2_BAK_AFTER"
+check "2. dry-run con TMPDIR read-only: TMPDIR vacío" "0" "$DRY_RO_ENTRIES"
+
 # 3. Instalación limpia
 CLEAN_HOME="$T/clean"
 CLEAN_DEST="$CLEAN_HOME/.claude"
@@ -155,9 +197,21 @@ SPACE_REM_OUT=$(sh -c "$SPACE_REM_CMD" 2>/dev/null || true)
 printf '%s' "$SPACE_REM_OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("[INDUCTA-PHOENIX]")' >/dev/null 2>&1 && SPACE_REM_OK=1 || SPACE_REM_OK=0
 check "5. destino con espacios: UserPromptSubmit ejecuta vía sh -c" "1" "$SPACE_REM_OK"
 SPACE_GUARD_CMD=$(jq -r '[.hooks.PreToolUse[]?.hooks[]? | select((.command // "") | contains("phoenix-gh-guard.sh")) | .command] | first // ""' "$SPACE_DEST/settings.json")
-SPACE_GUARD_RC=0
-printf '{"tool_name":"Bash","tool_input":{"command":"echo ok"},"cwd":"%s"}\n' "$T" | sh -c "$SPACE_GUARD_CMD" >/dev/null 2>&1 || SPACE_GUARD_RC=$?
+[ -n "$SPACE_GUARD_CMD" ] && SPACE_GUARD_NONEMPTY=1 || SPACE_GUARD_NONEMPTY=0
+check "5. destino con espacios: comando PreToolUse no vacío" "1" "$SPACE_GUARD_NONEMPTY"
+SPACE_GUARD_RC=99
+SPACE_GUARD_BLOCK_RC=99
+if [ -n "$SPACE_GUARD_CMD" ]; then
+  SPACE_GUARD_RC=0
+  jq -nc --arg cwd "$T" '{tool_name:"Bash",tool_input:{command:"echo ok"},cwd:$cwd}' | sh -c "$SPACE_GUARD_CMD" >/dev/null 2>&1 || SPACE_GUARD_RC=$?
+  SPACE_PROJ="$T/space-proj"
+  mkdir -p "$SPACE_PROJ"
+  printf '# Inducta Phoenix\n' > "$SPACE_PROJ/CLAUDE.md"
+  SPACE_GUARD_BLOCK_RC=0
+  jq -nc --arg cwd "$SPACE_PROJ" '{tool_name:"Bash",tool_input:{command:"gh pr merge 7"},cwd:$cwd}' | sh -c "$SPACE_GUARD_CMD" >/dev/null 2>&1 || SPACE_GUARD_BLOCK_RC=$?
+fi
 check "5. destino con espacios: PreToolUse ejecuta con JSON inocuo exit 0" "0" "$SPACE_GUARD_RC"
+check "5. destino con espacios: PreToolUse bloquea gh pr merge 7 exit 2" "2" "$SPACE_GUARD_BLOCK_RC"
 SPACE_RC2=0
 HOME="$SPACE_HOME" CLAUDE_HOME="$SPACE_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1 || SPACE_RC2=$?
 check "5. destino con espacios: 2a corrida exit 0" "0" "$SPACE_RC2"
@@ -395,6 +449,202 @@ check "11. router sin codex/agy: stderr reporta author=claude" "1" "$BUILDER_AUT
 # 12. Sin referencias personales
 PERS_HITS=$(grep -rni 'alejandro' "$REPO/scripts" "$REPO/skills" "$REPO/docs/CLAUDE-global-block.md" "$REPO/README.md" | wc -l | tr -d ' ')
 check "12. sin referencias personales (alejandro)" "0" "$PERS_HITS"
+
+# 13. CLAUDE_HOME distinto de $HOME/.claude sin variables extra
+ALT_HOME="$T/alt-home"
+ALT_DEST="$T/alt-custom-phoenix"
+mkdir -p "$ALT_HOME"
+ALT_INST_RC=0
+HOME="$ALT_HOME" CLAUDE_HOME="$ALT_DEST" /bin/bash "$REPO/install.sh" >"$T/alt-inst.out" 2>"$T/alt-inst.err" || ALT_INST_RC=$?
+check "13. CLAUDE_HOME alterno: install exit 0" "0" "$ALT_INST_RC"
+[ ! -e "$ALT_HOME/.claude" ] && ALT_NO_DOTCLAUDE=1 || ALT_NO_DOTCLAUDE=0
+check "13. CLAUDE_HOME alterno: install no crea \$HOME/.claude" "1" "$ALT_NO_DOTCLAUDE"
+
+ALT_SCOUT_RC=0
+env -u CLAUDE_HOME HOME="$ALT_HOME" PHOENIX_DRY_RUN=1 "$ALT_DEST/scripts/smart-rescue.sh" SCOUT "$T/prompt.md" "$T" >"$T/alt-scout.out" 2>"$T/alt-scout.err" || ALT_SCOUT_RC=$?
+check "13. CLAUDE_HOME alterno: smart-rescue SCOUT dry-run exit 0" "0" "$ALT_SCOUT_RC"
+grep -Fq "TIER=SCOUT" "$T/alt-scout.out" && ALT_SCOUT_OK=1 || ALT_SCOUT_OK=0
+check "13. CLAUDE_HOME alterno: smart-rescue SCOUT imprime TIER=SCOUT" "1" "$ALT_SCOUT_OK"
+
+ALT_SET_RC=0
+env -u CLAUDE_HOME HOME="$ALT_HOME" "$ALT_DEST/scripts/phoenix-pressure.sh" set codex 40 >"$T/alt-set.out" 2>"$T/alt-set.err" || ALT_SET_RC=$?
+check "13. CLAUDE_HOME alterno: phoenix-pressure set codex 40 exit 0" "0" "$ALT_SET_RC"
+[ -f "$ALT_DEST/phoenix-usage.json" ] && ALT_USAGE_EXISTS=1 || ALT_USAGE_EXISTS=0
+check "13. CLAUDE_HOME alterno: crea ALT_DEST/phoenix-usage.json" "1" "$ALT_USAGE_EXISTS"
+if [ -f "$ALT_DEST/phoenix-usage.json" ]; then
+  ALT_USAGE_PCT=$(jq -r '.codex.pct_used // ""' "$ALT_DEST/phoenix-usage.json" 2>/dev/null || echo "")
+else
+  ALT_USAGE_PCT=""
+fi
+check "13. CLAUDE_HOME alterno: phoenix-usage.json .codex.pct_used == 40" "40" "$ALT_USAGE_PCT"
+[ ! -e "$ALT_HOME/.claude" ] && ALT_STILL_NO_DOTCLAUDE=1 || ALT_STILL_NO_DOTCLAUDE=0
+check "13. CLAUDE_HOME alterno: phoenix-pressure set no crea \$HOME/.claude" "1" "$ALT_STILL_NO_DOTCLAUDE"
+
+ALT_PRES_RC=0
+ALT_PRES_OUT=$(env -u CLAUDE_HOME HOME="$ALT_HOME" "$ALT_DEST/scripts/phoenix-pressure.sh" codex 2>"$T/alt-pres.err") || ALT_PRES_RC=$?
+check "13. CLAUDE_HOME alterno: phoenix-pressure codex exit 0" "0" "$ALT_PRES_RC"
+awk -v v="$ALT_PRES_OUT" 'BEGIN{exit !(v ~ /^[0-9]+(\.[0-9]+)?$/ && v+0 > 0)}' && ALT_PRES_POS=1 || ALT_PRES_POS=0
+check "13. CLAUDE_HOME alterno: phoenix-pressure codex > 0" "1" "$ALT_PRES_POS"
+
+if command -v python3 >/dev/null 2>&1; then
+  ALT_AA_CACHE=$(env -u CLAUDE_HOME HOME="$ALT_HOME" python3 - "$ALT_DEST/scripts/aa-coding-index.py" "$ALT_DEST/cache/aa-coding-index.json" <<'PY' 2>/dev/null || true
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("aa_coding_index", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+actual = Path(mod.CACHE).resolve()
+expected = Path(sys.argv[2]).resolve()
+print("OK" if actual == expected else str(mod.CACHE))
+PY
+  )
+  check "13. CLAUDE_HOME alterno: aa-coding-index.py CACHE apunta a ALT_DEST" "OK" "$ALT_AA_CACHE"
+fi
+
+ALT_REPO="$T/alt-repo"
+mkdir -p "$ALT_REPO"
+git -C "$ALT_REPO" init -q
+ALT_HOOK_RC=0
+env -u CLAUDE_HOME HOME="$ALT_HOME" "$ALT_DEST/scripts/phoenix-hooks.sh" install "$ALT_REPO" >"$T/alt-hook.out" 2>"$T/alt-hook.err" || ALT_HOOK_RC=$?
+check "13. CLAUDE_HOME alterno: phoenix-hooks install exit 0" "0" "$ALT_HOOK_RC"
+ALT_DEST_REAL=$(cd "$ALT_DEST" && pwd -P)
+[ -f "$ALT_REPO/.git/hooks/pre-push" ] && [ -x "$ALT_REPO/.git/hooks/pre-push" ] && [ -x "$ALT_DEST_REAL/scripts/phoenix-pre-push.sh" ] && grep -Fq "$ALT_DEST_REAL/scripts/phoenix-pre-push.sh" "$ALT_REPO/.git/hooks/pre-push" && ALT_HOOK_OK=1 || ALT_HOOK_OK=0
+check "13. CLAUDE_HOME alterno: pre-push contiene ALT_DEST_REAL/scripts/phoenix-pre-push.sh" "1" "$ALT_HOOK_OK"
+
+# 14. Migración y normalización de settings.json
+MIG_HOME="$T/mig"
+MIG_DEST="$MIG_HOME/.claude"
+mkdir -p "$MIG_DEST"
+cat > "$MIG_DEST/settings.json" <<'EOF'
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {"type": "command", "command": "/usr/bin/true ajeno-compartido-sub"},
+          {"type": "command", "command": "/otro/destino/scripts/phoenix-reminder.sh"}
+        ]
+      },
+      {
+        "hooks": [
+          {"type": "command", "command": "echo '[INDUCTA-PHOENIX] viejo'"}
+        ]
+      },
+      {
+        "hooks": [
+          {"type": "command", "command": "/tercero/scripts/phoenix-reminder.sh"}
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "/usr/bin/true ajeno-compartido-bash"},
+          {"type": "command", "command": "/otro/destino/scripts/phoenix-gh-guard.sh"}
+        ]
+      },
+      {
+        "matcher": ".",
+        "hooks": [
+          {"type": "command", "command": "/usr/bin/true ajeno-compartido-dot"},
+          {"type": "command", "command": "~/.claude/scripts/phoenix-gh-guard.sh"}
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "/viejo/scripts/phoenix-gh-guard.sh"}
+        ]
+      }
+    ]
+  }
+}
+EOF
+MIG_RC=0
+HOME="$MIG_HOME" CLAUDE_HOME="$MIG_DEST" /bin/bash "$REPO/install.sh" >"$T/mig.out" 2>"$T/mig.err" || MIG_RC=$?
+check "14. migración settings: exit 0" "0" "$MIG_RC"
+MIG_REM_EXACT=$(jq --arg cmd "$MIG_DEST/scripts/phoenix-reminder.sh" '[.hooks.UserPromptSubmit[]?.hooks[]? | select(.type == "command" and .command == $cmd)] | length' "$MIG_DEST/settings.json")
+MIG_REM_TOTAL=$(jq '[.hooks.UserPromptSubmit[]?.hooks[]? | select((.command // "") | (contains("phoenix-reminder.sh") or contains("INDUCTA-PHOENIX")))] | length' "$MIG_DEST/settings.json")
+MIG_GUARD_EXACT=$(jq --arg cmd "$MIG_DEST/scripts/phoenix-gh-guard.sh" '[.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[]? | select(.type == "command" and .command == $cmd)] | length' "$MIG_DEST/settings.json")
+MIG_GUARD_TOTAL=$(jq '[.hooks.PreToolUse[]?.hooks[]? | select((.command // "") | contains("phoenix-gh-guard.sh"))] | length' "$MIG_DEST/settings.json")
+MIG_INLINE_CNT=$(jq '[.hooks.UserPromptSubmit[]?.hooks[]? | select((.command // "") | contains("INDUCTA-PHOENIX"))] | length' "$MIG_DEST/settings.json")
+MIG_EMPTY_GRP=$(jq '[.hooks | to_entries[]? | .value[]? | select((.hooks // null) == [])] | length' "$MIG_DEST/settings.json")
+MIG_AJENO_SUB=$(jq '[.hooks.UserPromptSubmit[]?.hooks[]? | select(.command == "/usr/bin/true ajeno-compartido-sub")] | length' "$MIG_DEST/settings.json")
+MIG_AJENO_BASH=$(jq '[.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[]? | select(.command == "/usr/bin/true ajeno-compartido-bash")] | length' "$MIG_DEST/settings.json")
+MIG_AJENO_DOT=$(jq '[.hooks.PreToolUse[]? | select(.matcher == ".") | .hooks[]? | select(.command == "/usr/bin/true ajeno-compartido-dot")] | length' "$MIG_DEST/settings.json")
+check "14. migración settings: 1 phoenix-reminder.sh exacto" "1" "$MIG_REM_EXACT"
+check "14. migración settings: 1 hook total reminder/INDUCTA-PHOENIX" "1" "$MIG_REM_TOTAL"
+check "14. migración settings: 1 phoenix-gh-guard.sh exacto bajo Bash" "1" "$MIG_GUARD_EXACT"
+check "14. migración settings: 1 hook total phoenix-gh-guard.sh" "1" "$MIG_GUARD_TOTAL"
+check "14. migración settings: 0 hooks inline INDUCTA-PHOENIX" "0" "$MIG_INLINE_CNT"
+check "14. migración settings: 0 grupos con hooks vacíos" "0" "$MIG_EMPTY_GRP"
+check "14. migración settings: preserva ajeno-compartido-sub" "1" "$MIG_AJENO_SUB"
+check "14. migración settings: preserva ajeno-compartido-bash" "1" "$MIG_AJENO_BASH"
+check "14. migración settings: preserva ajeno-compartido-dot" "1" "$MIG_AJENO_DOT"
+
+MIG_BAK_BEFORE=$(count_backups "$MIG_DEST" "settings.json.bak-*")
+MIG_RC2=0
+HOME="$MIG_HOME" CLAUDE_HOME="$MIG_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1 || MIG_RC2=$?
+MIG_BAK_AFTER=$(count_backups "$MIG_DEST" "settings.json.bak-*")
+check "14. migración settings: 2a corrida exit 0" "0" "$MIG_RC2"
+check "14. migración settings: 2a corrida sin nuevos respaldos" "$MIG_BAK_BEFORE" "$MIG_BAK_AFTER"
+
+# 15. CLAUDE.md preservación byte a byte con cmp
+# Caso A: sin salto final
+MDA_HOME="$T/mda"
+MDA_DEST="$MDA_HOME/.claude"
+mkdir -p "$MDA_DEST"
+printf '# Notas propias\nSin salto final' > "$T/mda-orig.md"
+cp "$T/mda-orig.md" "$MDA_DEST/CLAUDE.md"
+HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+MDA_BAK1=$(count_backups "$MDA_DEST" "CLAUDE.md.bak-*")
+HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+MDA_BAK2=$(count_backups "$MDA_DEST" "CLAUDE.md.bak-*")
+check "15A. CLAUDE.md sin salto final: 2a corrida idempotente" "$MDA_BAK1" "$MDA_BAK2"
+awk -v b="$BEGIN_MARK" -v e="$END_MARK" '
+  $0 == b { print; print "TEXTO VIEJO"; skip=1; next }
+  $0 == e { skip=0; print; next }
+  !skip { print }
+' "$MDA_DEST/CLAUDE.md" > "$T/mda-edited.md"
+mv "$T/mda-edited.md" "$MDA_DEST/CLAUDE.md"
+HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/uninstall.sh" >/dev/null 2>&1
+cmp -s "$T/mda-orig.md" "$MDA_DEST/CLAUDE.md" && MDA_EXACT=1 || MDA_EXACT=0
+check "15A. CLAUDE.md sin salto final: restaura byte a byte tras uninstall" "1" "$MDA_EXACT"
+
+# Caso B: líneas en blanco finales antes del bloque
+MDB_HOME="$T/mdb"
+MDB_DEST="$MDB_HOME/.claude"
+mkdir -p "$MDB_DEST"
+printf '# Notas propias\nLinea 1\n\n' > "$T/mdb-orig.md"
+cp "$T/mdb-orig.md" "$MDB_DEST/CLAUDE.md"
+HOME="$MDB_HOME" CLAUDE_HOME="$MDB_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+MDB_BAK1=$(count_backups "$MDB_DEST" "CLAUDE.md.bak-*")
+HOME="$MDB_HOME" CLAUDE_HOME="$MDB_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+MDB_BAK2=$(count_backups "$MDB_DEST" "CLAUDE.md.bak-*")
+check "15B. CLAUDE.md con blanco final: 2a corrida idempotente" "$MDB_BAK1" "$MDB_BAK2"
+HOME="$MDB_HOME" CLAUDE_HOME="$MDB_DEST" /bin/bash "$REPO/uninstall.sh" >/dev/null 2>&1
+cmp -s "$T/mdb-orig.md" "$MDB_DEST/CLAUDE.md" && MDB_EXACT=1 || MDB_EXACT=0
+check "15B. CLAUDE.md con blanco final: restaura byte a byte tras uninstall" "1" "$MDB_EXACT"
+
+# Caso C: bloque ya presente en medio, líneas en blanco previas y texto posterior sin salto final
+MDC_HOME="$T/mdc"
+MDC_DEST="$MDC_HOME/.claude"
+mkdir -p "$MDC_DEST"
+printf '# Antes\n\n\n%s\nviejo\n%s\n# Despues sin salto' "$BEGIN_MARK" "$END_MARK" > "$MDC_DEST/CLAUDE.md"
+{
+  printf '# Antes\n\n\n%s\n' "$BEGIN_MARK"
+  cat "$REPO/docs/CLAUDE-global-block.md"
+  printf '%s\n# Despues sin salto' "$END_MARK"
+} > "$T/mdc-expected.md"
+printf '# Antes\n\n\n# Despues sin salto' > "$T/mdc-orig.md"
+HOME="$MDC_HOME" CLAUDE_HOME="$MDC_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+cmp -s "$T/mdc-expected.md" "$MDC_DEST/CLAUDE.md" && MDC_UPD_EXACT=1 || MDC_UPD_EXACT=0
+check "15C. CLAUDE.md bloque en medio sin salto final: actualiza byte a byte" "1" "$MDC_UPD_EXACT"
+HOME="$MDC_HOME" CLAUDE_HOME="$MDC_DEST" /bin/bash "$REPO/uninstall.sh" >/dev/null 2>&1
+cmp -s "$T/mdc-orig.md" "$MDC_DEST/CLAUDE.md" && MDC_UN_EXACT=1 || MDC_UN_EXACT=0
+check "15C. CLAUDE.md bloque en medio sin salto final: desinstala byte a byte" "1" "$MDC_UN_EXACT"
 
 echo "fallos: $FAILS"
 [ "$FAILS" -eq 0 ]

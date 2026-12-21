@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse de Claude Code: en proyectos Phoenix, `gh pr merge` va por phoenix-merge.sh.
 set -u
-block() { echo "phoenix: no uses 'gh pr merge' aquí; une con ~/.claude/scripts/phoenix-merge.sh <pr>" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+block() { echo "phoenix: no uses 'gh pr merge' aquí; une con $HERE/phoenix-merge.sh <pr>" >&2; exit 2; }
 input=$(cat)
 
 # Si no se puede leer el JSON y huele a unión, se frena (sin bloquear todo lo demás)

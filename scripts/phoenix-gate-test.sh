@@ -14,7 +14,8 @@ export XDG_CONFIG_HOME="$HOME/.config"
 # Simula configuración heredada con archivos de prueba.
 export GIT_CONFIG_GLOBAL="$T/ajeno" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT
-cp "$HERE/phoenix-pre-push.sh" "$HOME/.claude/scripts/" 2>/dev/null
+cp "$HERE/phoenix-pre-push.sh" "$HERE/phoenix-hooks.sh" "$HOME/.claude/scripts/" 2>/dev/null
+HOOKS="$HOME/.claude/scripts/phoenix-hooks.sh"
 cat > "$T/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$GH_LOG"
@@ -38,8 +39,8 @@ refused() { if "$@" >/dev/null 2>&1; then echo permitido; else echo rechazado; f
 allowed() { if "$@" >/dev/null 2>&1; then echo permitido; else echo rechazado; fi; }
 prepush() { (cd "$R" && "$HERE/phoenix-pre-push.sh" <<< "$1"); }
 
-check "instala" 0 "$(rc "$HERE/phoenix-hooks.sh" install "$R")"
-check "reinstalar no falla" 0 "$(rc "$HERE/phoenix-hooks.sh" install "$R")"
+check "instala" 0 "$(rc "$HOOKS" install "$R")"
+check "reinstalar no falla" 0 "$(rc "$HOOKS" install "$R")"
 BASE=$(commit base)
 check "primer push de main permitido" permitido "$(allowed g push -q origin main)"
 g checkout -qb rama; C1=$(commit uno)
@@ -67,17 +68,17 @@ check "desde un worktree también frena" rechazado "$(refused git -C "$T/wt" pus
 mv "$HOME/.claude/scripts/phoenix-pre-push.sh" "$T/aside"
 check "sin el script, no pasa nada" rechazado "$(refused g push -q origin rama)"
 mv "$T/aside" "$HOME/.claude/scripts/phoenix-pre-push.sh"
-check "desinstala" 0 "$(rc "$HERE/phoenix-hooks.sh" uninstall "$R")"
+check "desinstala" 0 "$(rc "$HOOKS" uninstall "$R")"
 check "  ...y ya no frena" 0 "$([ -e "$R/.git/hooks/pre-push" ] && echo 1 || echo 0)"
 printf '#!/bin/sh\nexit 0\n' > "$R/.git/hooks/pre-push"
-check "no pisa un hook ajeno" rechazado "$(refused "$HERE/phoenix-hooks.sh" install "$R")"
-check "ni lo borra" 0 "$("$HERE/phoenix-hooks.sh" uninstall "$R" >/dev/null 2>&1; [ -e "$R/.git/hooks/pre-push" ] && echo 0 || echo 1)"
-rm "$R/.git/hooks/pre-push"; "$HERE/phoenix-hooks.sh" install "$R" >/dev/null 2>&1; echo 'otra-validacion' >> "$R/.git/hooks/pre-push"
-"$HERE/phoenix-hooks.sh" uninstall "$R" >/dev/null 2>&1
+check "no pisa un hook ajeno" rechazado "$(refused "$HOOKS" install "$R")"
+check "ni lo borra" 0 "$("$HOOKS" uninstall "$R" >/dev/null 2>&1; [ -e "$R/.git/hooks/pre-push" ] && echo 0 || echo 1)"
+rm "$R/.git/hooks/pre-push"; "$HOOKS" install "$R" >/dev/null 2>&1; echo 'otra-validacion' >> "$R/.git/hooks/pre-push"
+"$HOOKS" uninstall "$R" >/dev/null 2>&1
 check "un hook nuestro editado a mano no se borra" 1 "$(grep -c otra-validacion "$R/.git/hooks/pre-push" 2>/dev/null || echo 0)"
-check "ni se pisa" rechazado "$(refused "$HERE/phoenix-hooks.sh" install "$R")"
+check "ni se pisa" rechazado "$(refused "$HOOKS" install "$R")"
 rm "$R/.git/hooks/pre-push"; g config core.hooksPath .husky
-check "con core.hooksPath se niega" rechazado "$(refused "$HERE/phoenix-hooks.sh" install "$R")"
+check "con core.hooksPath se niega" rechazado "$(refused "$HOOKS" install "$R")"
 g config --unset core.hooksPath
 
 # --- unión de PR
