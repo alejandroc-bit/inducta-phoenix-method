@@ -189,6 +189,7 @@ fi
 USED_FRAC=""
 SOURCE=""
 FALLBACK_LEDGER=0
+REAL_DATA=1
 
 # Fuente (b): override manual en phoenix-usage.json (formato por proveedor o plano viejo = claude).
 if [ -f "$OVERRIDE" ]; then
@@ -224,7 +225,7 @@ if [ -z "$USED_FRAC" ]; then
     TOKENS=${TOKENS:-0}
     if ! awk -v t="$TOKENS" 'BEGIN{exit !(t+0 > 0)}'; then
       [ "${PHOENIX_NO_NEUTRAL:-0}" = "1" ] && exit 0
-      FALLBACK_LEDGER=1
+      REAL_DATA=0
     fi
     USED_FRAC=$(awk -v t="$TOKENS" -v b="$BUDGET" 'BEGIN{printf "%.6f", (b>0 ? t/b : 0)}')
     SOURCE="tokens-locales (${TOKENS}/${BUDGET})"
@@ -242,6 +243,7 @@ if [ -z "$USED_FRAC" ]; then
     USED_FRAC=$(awk -v t="$TOKENS" -v b="$BUDGET" 'BEGIN{printf "%.6f", (b>0 ? t/b : 0)}')
     SOURCE="ledger-local (${TOKENS}/${BUDGET})"
     FALLBACK_LEDGER=1
+    REAL_DATA=0
   fi
 fi
 
@@ -281,7 +283,7 @@ else
   echo "[PHOENIX-QUOTA:${PROVIDER}] presión=${PRESSURE} | consumido=$(awk -v u="$USED_FRAC" 'BEGIN{printf "%.0f%%", u*100}') | restan ${DAYS_LEFT}d del reset | fuente: ${SOURCE}" >&2
 fi
 
-if [ "$PROVIDER" = "claude" ] && [ "$FALLBACK_LEDGER" = "0" ]; then
+if [ "$PROVIDER" = "claude" ] && [ "$REAL_DATA" = "1" ]; then
   mkdir -p "$(dirname "$CACHE")" 2>/dev/null
   echo "$NOW $PRESSURE" > "$CACHE" 2>/dev/null || true
 fi

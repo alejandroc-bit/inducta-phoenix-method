@@ -236,12 +236,13 @@ P_EMPTY=$(pcall gemini)
 check "sin dato real en ningún proveedor no cuelga ni recurre (0.00)" "0 0.00" "$? $P_EMPTY"
 
 # --- hallazgos del juez (puntos 1-5)
-# 1. claude con 0 tokens (sin transcripts ni override) no entra al promedio neutral y cae a neutral
+# 1. claude con 0 tokens (sin transcripts ni override) devuelve 0.00, no cachea y no entra al promedio neutral
 rm -f "$PHOME/.claude/.phoenix-pressure.cache" "$PHOME/.claude/.phoenix-pressure.cache.gemini" "$PHOME/.claude/cache/phoenix-ledger.tsv"
+P_CLAUDE_N=$(env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" PHOENIX_PRESSURE_CODEX=0.80 "$PBIN" claude 2>"$T/perr")
+check "claude sin transcripts devuelve 0.00 (no recibe neutral)" "0.00" "$P_CLAUDE_N"
+check "claude sin transcripts no escribe caché" 0 "$([ -f "$PHOME/.claude/.phoenix-pressure.cache" ] && echo 1 || echo 0)"
 check "claude sin transcripts no entra al neutral (gemini=codex=0.80)" "0.80 1" \
   "$(pcall_env PHOENIX_PRESSURE_CODEX=0.80) $(grep -c 'neutral de codex' "$T/perr")"
-P_CLAUDE_N=$(env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" PHOENIX_PRESSURE_CODEX=0.80 "$PBIN" claude 2>"$T/perr")
-check "claude sin transcripts cae a max(0, neutral)" "0.80" "$P_CLAUDE_N"
 
 # 2. codex usa el ÚLTIMO evento rate_limits (primary o secondary semanal); si no tiene semanal vigente, cae al ledger
 mkdir -p "$PHOME/.codex/sessions/2026/12/20"

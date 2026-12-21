@@ -18,7 +18,7 @@ Hoy sólo Claude tiene presión de cuota. Alejandro tiene 3 suscripciones (Claud
   b) override en `~/.claude/phoenix-usage.json`, ahora por proveedor: `{"claude":{"pct_used":N,"as_of":ISO},"codex":{...},"gemini":{...}}`. El formato viejo plano `{"pct_used":N,...}` se lee como claude. `phoenix-pressure.sh set <pct>` (viejo, = claude) y `set <proveedor> <pct>`; `clear` borra todo y `clear <proveedor>` sólo ése. Mantén el mensaje en español.
   c) SOLO codex: el último evento `"rate_limits"` del rollout más reciente en `~/.codex/sessions/**/rollout-*.jsonl` (los .jsonl traen `"primary":{"used_percent":44.0,"window_minutes":10080,"resets_at":<epoch>}`). Úsalo sólo si window_minutes≈10080 y resets_at > ahora; si no, cae a (d). Lee sólo la cola del archivo (tail), no el archivo entero.
   d) proxy local: claude = método actual (output_tokens de transcripts). codex y gemini = ledger `~/.claude/cache/phoenix-ledger.tsv` (columnas: epoch, proveedor, tier, bytes_de_salida) sumando bytes/4 desde el inicio de la ventana, dividido por `.quota.providers.<p>.weekly_output_token_budget` (cae a `.quota.weekly_output_token_budget`).
-- Caché por proveedor (`~/.claude/.phoenix-pressure.cache.<p>`, TTL 600 s; el de claude conserva el nombre actual). `set`/`clear` borran la caché afectada.
+- Caché: sólo claude con dato real (leer transcripts es caro; TTL 600 s, nombre actual). codex y gemini se calculan en cada llamada, porque su valor cambia con el reset, con el ledger y con los otros proveedores. `set`/`clear` borran las cachés. Las cachés escritas por una versión anterior expiran solas en 10 minutos: fuera de alcance.
 
 ## 2) smart-rescue.sh — paso 4
 Reemplaza el bloque MODE/soft/hard/IS_ORCH/case por un orden por puntaje:
@@ -61,7 +61,7 @@ Tras cada intento que devuelva salida (éxito o veredicto del juez), añade `epo
 
 ## 7) Presión neutral sin dato de cuota (aprobado por Alejandro, 20 dic 2026)
 - "Dato real" = env `PHOENIX_PRESSURE_<P>`, override, rollout vigente de Codex o proxy de transcripts de Claude. El ledger de Codex/Gemini no lo es.
-- Un proveedor que cae al ledger usa max(ledger, promedio de los otros con dato real). `set`/`clear` borran las cachés de los tres.
+- Sólo codex y gemini caen al ledger y usan max(ledger, promedio de los otros con dato real). `set`/`clear` borran las cachés. Claude sin tokens locales devuelve 0.00 (como antes) y no entra a ese promedio.
 - `phoenix-fanout-test.sh` usa un ledger temporal. La tabla 3.1 del skill describe los tres proveedores.
 
 ## 8) Correcciones tras el juez y alcance (20 dic 2026)
