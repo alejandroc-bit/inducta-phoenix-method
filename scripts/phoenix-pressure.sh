@@ -160,7 +160,9 @@ ELAPSED=$(( NOW - WEEK_START ))
 CODEX_RL_PCT=""
 CODEX_RL_RESET=""
 if [ "$PROVIDER" = "codex" ] && [ -d "${HOME}/.codex/sessions" ]; then
-  LATEST_ROLLOUT=$(find "${HOME}/.codex/sessions" -type f -name 'rollout-*.jsonl' -exec stat -f '%m %N' {} + 2>/dev/null \
+  # mtime + ruta: GNU stat (Linux) usa -c; BSD (macOS) usa -f.
+  if stat -c %Y / >/dev/null 2>&1; then STAT_ARGS=(-c '%Y %n'); else STAT_ARGS=(-f '%m %N'); fi
+  LATEST_ROLLOUT=$(find "${HOME}/.codex/sessions" -type f -name 'rollout-*.jsonl' -exec stat "${STAT_ARGS[@]}" {} + 2>/dev/null \
     | sort -rn | head -n 1 | cut -d' ' -f2-)
   if [ -n "$LATEST_ROLLOUT" ] && [ -f "$LATEST_ROLLOUT" ]; then
     RL_LINE=$(tail -n 200 "$LATEST_ROLLOUT" 2>/dev/null \
