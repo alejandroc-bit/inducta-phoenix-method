@@ -4,7 +4,7 @@
 set -eu
 
 REPO=$(cd "$(dirname "$0")" && pwd -P)
-DEST="${CLAUDE_HOME:-$HOME/.claude}"
+DEST="$HOME/.claude"
 
 # Normaliza DEST a ruta absoluta
 case "$DEST" in

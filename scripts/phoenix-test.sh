@@ -4,7 +4,7 @@ set -u
 # Se prueban los scripts que están JUNTO a esta prueba, no los instalados.
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 ROUTER="$HERE/smart-rescue.sh"
-unset PHOENIX_AUTHOR PHOENIX_BASE PHOENIX_DRY_RUN PHOENIX_PRESSURE_CLAUDE PHOENIX_PRESSURE_CODEX PHOENIX_PRESSURE_GEMINI
+unset PHOENIX_AUTHOR PHOENIX_BASE PHOENIX_DRY_RUN PHOENIX_ROUNDS_RESET PHOENIX_PRESSURE_CLAUDE PHOENIX_PRESSURE_CODEX PHOENIX_PRESSURE_GEMINI
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (quería $2, salió $3)"; FAILS=$((FAILS+1)); fi; }

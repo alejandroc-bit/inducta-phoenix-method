@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala Inducta Phoenix en ~/.claude (o $CLAUDE_HOME) con respaldo seguro.
+# Instala Inducta Phoenix en ~/.claude con respaldo seguro.
 # Uso: ./install.sh [--dry-run] [--force-models]
 set -eu
 
@@ -23,7 +23,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 REPO=$(cd "$(dirname "$0")" && pwd -P)
-DEST="${CLAUDE_HOME:-$HOME/.claude}"
+DEST="$HOME/.claude"
 
 # Normaliza DEST a ruta absoluta sin crear el directorio
 case "$DEST" in
@@ -161,17 +161,9 @@ ends_with_nl() {
 
 emit_block() {
   printf '%s\n' "$BEGIN_MARK"
-  if [ "$DEST" = "$HOME/.claude" ]; then
-    cat "$BLOCK_SRC"
-    if [ -s "$BLOCK_SRC" ] && ! ends_with_nl "$BLOCK_SRC"; then
-      printf '\n'
-    fi
-  else
-    # Sustituye sólo rutas de la plantilla y cita los comandos con espacios.
-    jq -Rr --arg dest "$DEST" '
-      gsub("~/[.]claude(?<rel>/[^` ]+)"; ($dest + .rel) |
-        if test("[^A-Za-z0-9._/@:+-]") then @sh else . end)
-    ' "$BLOCK_SRC" || return 1
+  cat "$BLOCK_SRC"
+  if [ -s "$BLOCK_SRC" ] && ! ends_with_nl "$BLOCK_SRC"; then
+    printf '\n'
   fi
   printf '%s\n' "$END_MARK"
 }

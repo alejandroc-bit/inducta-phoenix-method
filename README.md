@@ -26,7 +26,7 @@ Lo usamos todos los días en [Inducta](https://inducta.io). Es nuestro primer ap
 
 ## Estructura
 
-Las rutas replican `~/.claude` (o `$CLAUDE_HOME`), así instalar es un `rsync` directo.
+Las rutas replican `~/.claude`, así instalar es un `rsync` directo.
 
 - `scripts/`: el router (`smart-rescue.sh`, `gemini-rescue.sh`), el recordatorio `UserPromptSubmit` (`scripts/phoenix-reminder.sh`), la guardia `phoenix-gh-guard.sh`, compuertas, utilidades `phoenix-*.sh`, `aa-coding-index.py` y las pruebas.
 - `phoenix-models.json`, `phoenix-principles.md`, `phoenix-reviewer.md`, `phoenix-spec-template.md`: configuración y reglas.
@@ -42,11 +42,12 @@ Las rutas replican `~/.claude` (o `$CLAUDE_HOME`), así instalar es un `rsync` d
 git clone <url> && cd inducta-phoenix-method && ./install.sh
 ```
 
-Opciones y variables:
+Opciones:
 
 - `./install.sh --dry-run`: muestra qué cambiaría sin escribir nada.
 - `./install.sh --force-models`: sobrescribe `phoenix-models.json` existente creando respaldo (`*.bak-AAAA-MM-DD`).
-- `CLAUDE_HOME`: directorio destino (por defecto `~/.claude`).
+
+Se instala siempre en `~/.claude`.
 
 Qué hace `install.sh`:
 
