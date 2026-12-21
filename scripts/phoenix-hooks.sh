@@ -6,6 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P) || die "sin ruta propia"
 PRE_PUSH="$HERE/phoenix-pre-push.sh"
 sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 body() { printf '#!/bin/sh\n# phoenix-pre-push-hook\nexec %s "$@"\n' "$(sq "$PRE_PUSH")"; }
+legacy_body() { printf '#!/bin/sh\n# phoenix-pre-push-hook\nexec "$HOME/.claude/scripts/phoenix-pre-push.sh" "$@"\n'; }
 
 [ $# -eq 2 ] || die "uso: phoenix-hooks.sh install|uninstall|status <repo>"
 # Manda <repo>, no variables heredadas
@@ -14,8 +15,11 @@ cd "$2" || die "no existe $2"
 common=$(git rev-parse --git-common-dir) && common=$(cd "$common" && pwd -P) || die "$2 no es un repositorio git"
 hook="$common/hooks/pre-push"
 
-# Propio sólo si es byte por byte lo que se escribe
-ours() { [ -f "$hook" ] && [ ! -L "$hook" ] && body | cmp -s - "$hook"; }
+# Sólo los dos formatos exactos de Phoenix, nunca enlaces.
+ours() {
+  [ -f "$hook" ] && [ ! -L "$hook" ] || return 1
+  body | cmp -s - "$hook" || legacy_body | cmp -s - "$hook"
+}
 exists() { [ -e "$hook" ] || [ -L "$hook" ]; }
 hooks_path=$(git config --get core.hooksPath); hp=$?
 [ "$hp" -le 1 ] || die "no se pudo leer la configuración de git"

@@ -161,9 +161,17 @@ ends_with_nl() {
 
 emit_block() {
   printf '%s\n' "$BEGIN_MARK"
-  cat "$BLOCK_SRC"
-  if [ -s "$BLOCK_SRC" ] && ! ends_with_nl "$BLOCK_SRC"; then
-    printf '\n'
+  if [ "$DEST" = "$HOME/.claude" ]; then
+    cat "$BLOCK_SRC"
+    if [ -s "$BLOCK_SRC" ] && ! ends_with_nl "$BLOCK_SRC"; then
+      printf '\n'
+    fi
+  else
+    # Sustituye sólo rutas de la plantilla y cita los comandos con espacios.
+    jq -Rr --arg dest "$DEST" '
+      gsub("~/[.]claude(?<rel>/[^` ]+)"; ($dest + .rel) |
+        if test("[^A-Za-z0-9._/@:+-]") then @sh else . end)
+    ' "$BLOCK_SRC" || return 1
   fi
   printf '%s\n' "$END_MARK"
 }
@@ -205,12 +213,12 @@ analyze_claude_md() {
 }
 
 render_updated_claude_md() {
-  local has_nl=0
+  local has_nl=0 block
+  block=$(emit_block) || return 1
   if ends_with_nl "$CLAUDE_MD"; then
     has_nl=1
   fi
-  BLOCK_SRC="$BLOCK_SRC" awk -v begin="$BEGIN_MARK" -v end="$END_MARK" -v b_line="$b_line" -v e_line="$e_line" -v has_nl="$has_nl" '
-    BEGIN { src = ENVIRON["BLOCK_SRC"] }
+  BLOCK="$block" awk -v begin="$BEGIN_MARK" -v b_line="$b_line" -v e_line="$e_line" -v has_nl="$has_nl" '
     { lines[NR] = $0 }
     END {
       total = NR
@@ -221,12 +229,7 @@ render_updated_claude_md() {
       if (pos > 1) {
         printf "%s", substr(lines[b_line], 1, pos - 1)
       }
-      printf "%s\n", begin
-      while ((getline line < src) > 0) {
-        printf "%s\n", line
-      }
-      close(src)
-      printf "%s\n", end
+      printf "%s\n", ENVIRON["BLOCK"]
       for (i = e_line + 1; i <= total; i++) {
         printf "%s", lines[i]
         if (i < total || has_nl) {

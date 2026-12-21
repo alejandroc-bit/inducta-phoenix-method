@@ -208,10 +208,13 @@ if [ -n "$SPACE_GUARD_CMD" ]; then
   mkdir -p "$SPACE_PROJ"
   printf '# Inducta Phoenix\n' > "$SPACE_PROJ/CLAUDE.md"
   SPACE_GUARD_BLOCK_RC=0
-  jq -nc --arg cwd "$SPACE_PROJ" '{tool_name:"Bash",tool_input:{command:"gh pr merge 7"},cwd:$cwd}' | sh -c "$SPACE_GUARD_CMD" >/dev/null 2>&1 || SPACE_GUARD_BLOCK_RC=$?
+  jq -nc --arg cwd "$SPACE_PROJ" '{tool_name:"Bash",tool_input:{command:"gh pr merge 7"},cwd:$cwd}' | HOME="$SPACE_HOME" CLAUDE_HOME="$SPACE_DEST" sh -c "$SPACE_GUARD_CMD" >/dev/null 2>"$T/space-guard.err" || SPACE_GUARD_BLOCK_RC=$?
 fi
 check "5. destino con espacios: PreToolUse ejecuta con JSON inocuo exit 0" "0" "$SPACE_GUARD_RC"
 check "5. destino con espacios: PreToolUse bloquea gh pr merge 7 exit 2" "2" "$SPACE_GUARD_BLOCK_RC"
+SPACE_MERGE="$(cd "$SPACE_DEST/scripts" && pwd -P)/phoenix-merge.sh"
+grep -Fq "'$SPACE_MERGE' <pr>" "$T/space-guard.err" && SPACE_QUOTED=1 || SPACE_QUOTED=0
+check "5. destino con espacios: guard recomienda la ruta entre comillas" "1" "$SPACE_QUOTED"
 SPACE_RC2=0
 HOME="$SPACE_HOME" CLAUDE_HOME="$SPACE_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1 || SPACE_RC2=$?
 check "5. destino con espacios: 2a corrida exit 0" "0" "$SPACE_RC2"
@@ -459,6 +462,15 @@ HOME="$ALT_HOME" CLAUDE_HOME="$ALT_DEST" /bin/bash "$REPO/install.sh" >"$T/alt-i
 check "13. CLAUDE_HOME alterno: install exit 0" "0" "$ALT_INST_RC"
 [ ! -e "$ALT_HOME/.claude" ] && ALT_NO_DOTCLAUDE=1 || ALT_NO_DOTCLAUDE=0
 check "13. CLAUDE_HOME alterno: install no crea \$HOME/.claude" "1" "$ALT_NO_DOTCLAUDE"
+for rel in scripts/smart-rescue.sh phoenix-models.json scripts/gemini-rescue.sh phoenix-spec-template.md scripts/phoenix-fanout.sh; do
+  grep -Fq "$ALT_DEST/$rel" "$ALT_DEST/CLAUDE.md" && ALT_PATH_OK=1 || ALT_PATH_OK=0
+  check "13. CLAUDE.md alterno: ruta de $rel" "1" "$ALT_PATH_OK"
+done
+cp "$ALT_DEST/CLAUDE.md" "$T/alt-expected.md"
+cp "$CLEAN_DEST/CLAUDE.md" "$ALT_DEST/CLAUDE.md"
+HOME="$ALT_HOME" CLAUDE_HOME="$ALT_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+cmp -s "$T/alt-expected.md" "$ALT_DEST/CLAUDE.md" && ALT_UPDATED=1 || ALT_UPDATED=0
+check "13. CLAUDE.md alterno: actualiza el bloque predeterminado" "1" "$ALT_UPDATED"
 
 ALT_SCOUT_RC=0
 env -u CLAUDE_HOME HOME="$ALT_HOME" PHOENIX_DRY_RUN=1 "$ALT_DEST/scripts/smart-rescue.sh" SCOUT "$T/prompt.md" "$T" >"$T/alt-scout.out" 2>"$T/alt-scout.err" || ALT_SCOUT_RC=$?
@@ -510,6 +522,23 @@ check "13. CLAUDE_HOME alterno: phoenix-hooks install exit 0" "0" "$ALT_HOOK_RC"
 ALT_DEST_REAL=$(cd "$ALT_DEST" && pwd -P)
 [ -f "$ALT_REPO/.git/hooks/pre-push" ] && [ -x "$ALT_REPO/.git/hooks/pre-push" ] && [ -x "$ALT_DEST_REAL/scripts/phoenix-pre-push.sh" ] && grep -Fq "$ALT_DEST_REAL/scripts/phoenix-pre-push.sh" "$ALT_REPO/.git/hooks/pre-push" && ALT_HOOK_OK=1 || ALT_HOOK_OK=0
 check "13. CLAUDE_HOME alterno: pre-push contiene ALT_DEST_REAL/scripts/phoenix-pre-push.sh" "1" "$ALT_HOOK_OK"
+
+# El hook de 0146da7 usa $HOME literalmente. Un byte extra ya lo hace ajeno.
+ALT_HOOK="$ALT_REPO/.git/hooks/pre-push"
+alt_hooks() { HOME="$ALT_HOME" CLAUDE_HOME="$ALT_DEST" "$ALT_DEST/scripts/phoenix-hooks.sh" "$1" "$ALT_REPO"; }
+cp "$ALT_HOOK" "$T/current-hook"
+printf '%s\n' '#!/bin/sh' '# phoenix-pre-push-hook' 'exec "$HOME/.claude/scripts/phoenix-pre-push.sh" "$@"' > "$ALT_HOOK"
+cp "$ALT_HOOK" "$T/legacy-hook"
+check "13. pre-push anterior: status lo reconoce" "instalado" "$(alt_hooks status)"
+alt_hooks install >/dev/null 2>&1 && cmp -s "$T/current-hook" "$ALT_HOOK" && ALT_MIGRATED=1 || ALT_MIGRATED=0
+check "13. pre-push anterior: reinstala el formato actual" "1" "$ALT_MIGRATED"
+cp "$T/legacy-hook" "$ALT_HOOK"
+alt_hooks uninstall >/dev/null && [ ! -e "$ALT_HOOK" ] && ALT_REMOVED=1 || ALT_REMOVED=0
+check "13. pre-push anterior: desinstala directamente" "1" "$ALT_REMOVED"
+printf '\n' >> "$T/legacy-hook"
+cp "$T/legacy-hook" "$ALT_HOOK"
+! alt_hooks install >/dev/null 2>&1 && alt_hooks uninstall >/dev/null && cmp -s "$T/legacy-hook" "$ALT_HOOK" && ALT_FOREIGN=1 || ALT_FOREIGN=0
+check "13. pre-push anterior modificado: ni lo pisa ni lo borra" "1" "$ALT_FOREIGN"
 
 # 14. Migración y normalización de settings.json
 MIG_HOME="$T/mig"
@@ -602,13 +631,18 @@ MDA_BAK1=$(count_backups "$MDA_DEST" "CLAUDE.md.bak-*")
 HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
 MDA_BAK2=$(count_backups "$MDA_DEST" "CLAUDE.md.bak-*")
 check "15A. CLAUDE.md sin salto final: 2a corrida idempotente" "$MDA_BAK1" "$MDA_BAK2"
+cp "$MDA_DEST/CLAUDE.md" "$T/mda-installed.md"
 awk -v b="$BEGIN_MARK" -v e="$END_MARK" '
-  $0 == b { print; print "TEXTO VIEJO"; skip=1; next }
+  index($0, b) { print; print "TEXTO VIEJO"; skip=1; next }
   $0 == e { skip=0; print; next }
   !skip { print }
 ' "$MDA_DEST/CLAUDE.md" > "$T/mda-edited.md"
 mv "$T/mda-edited.md" "$MDA_DEST/CLAUDE.md"
+grep -Fxq 'TEXTO VIEJO' "$MDA_DEST/CLAUDE.md" && MDA_OLD=1 || MDA_OLD=0
+check "15A. CLAUDE.md sin salto final: inserta TEXTO VIEJO" "1" "$MDA_OLD"
 HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/install.sh" >/dev/null 2>&1
+cmp -s "$T/mda-installed.md" "$MDA_DEST/CLAUDE.md" && MDA_UPDATED=1 || MDA_UPDATED=0
+check "15A. CLAUDE.md sin salto final: reemplaza el bloque viejo byte a byte" "1" "$MDA_UPDATED"
 HOME="$MDA_HOME" CLAUDE_HOME="$MDA_DEST" /bin/bash "$REPO/uninstall.sh" >/dev/null 2>&1
 cmp -s "$T/mda-orig.md" "$MDA_DEST/CLAUDE.md" && MDA_EXACT=1 || MDA_EXACT=0
 check "15A. CLAUDE.md sin salto final: restaura byte a byte tras uninstall" "1" "$MDA_EXACT"
