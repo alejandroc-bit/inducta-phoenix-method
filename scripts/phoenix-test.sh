@@ -211,6 +211,7 @@ pcall clear >/dev/null
 pcall_env() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" "$@" "$PBIN" gemini 2>"$T/perr"; }
 check "gemini sin dato usa promedio neutral de claude y codex" "0.50 1" \
   "$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.60 PHOENIX_PRESSURE_CODEX=0.40) $(grep -c 'neutral de claude,codex' "$T/perr")"
+check "un override por entorno no queda en caché" 0.00 "$(pcall gemini)"
 rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
 printf '%s\tgemini\tBUILDER\t240000000\n' "$NOW_TS" > "$PHOME/.claude/cache/phoenix-ledger.tsv"
 P_GLED=$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.20 PHOENIX_PRESSURE_CODEX=0.40)

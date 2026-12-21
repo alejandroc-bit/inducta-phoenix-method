@@ -133,8 +133,9 @@ esac
 CACHE=$(cache_for "$PROVIDER")
 NOW=$(date +%s)
 
-# Caché por proveedor (codex nunca lee/escribe caché; en consultas internas tampoco se lee/escribe).
-if [ "$PROVIDER" != "codex" ] && [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ]; then
+# Sólo se cachea claude con dato real (leer transcripts es caro). Un neutral depende de los otros
+# proveedores y de variables de entorno: cachearlo envenena las siguientes llamadas.
+if [ "$PROVIDER" = "claude" ]; then
   if [ -f "$CACHE" ]; then
     CACHED_AT=$(cut -d' ' -f1 < "$CACHE" 2>/dev/null || echo 0)
     if [ $(( NOW - CACHED_AT )) -lt "$CACHE_TTL" ]; then
@@ -280,7 +281,7 @@ else
   echo "[PHOENIX-QUOTA:${PROVIDER}] presión=${PRESSURE} | consumido=$(awk -v u="$USED_FRAC" 'BEGIN{printf "%.0f%%", u*100}') | restan ${DAYS_LEFT}d del reset | fuente: ${SOURCE}" >&2
 fi
 
-if [ "$PROVIDER" != "codex" ] && [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ]; then
+if [ "$PROVIDER" = "claude" ] && [ "$FALLBACK_LEDGER" = "0" ]; then
   mkdir -p "$(dirname "$CACHE")" 2>/dev/null
   echo "$NOW $PRESSURE" > "$CACHE" 2>/dev/null || true
 fi
