@@ -47,9 +47,9 @@ cp "$T/bin/codex" "$T/bin/agy"
 check "juez fresco tras un autor recordado" 0 "$(review)"
 rm -f "$REPO/.git/phoenix/authors-rama" "$REC"
 check "sin autor conocido juzga igual" 0 "$(review)"
-export PHOENIX_AUTHOR=codex
-check "mismo proveedor que el autor puede juzgar (proceso fresco)" 0 "$(review)"
-check "juzgó codex sobre codex" 1 "$(grep -c 'reviewer=codex' "$T/err")"
+export PHOENIX_AUTHOR=claude
+check "mismo proveedor que el autor puede juzgar (proceso fresco)" 0 "$(PHOENIX_PRESSURE_CLAUDE=0 PHOENIX_PRESSURE_CODEX=1.8 PHOENIX_PRESSURE_GEMINI=1.8 review)"
+check "juzgó claude sobre claude" 1 "$(grep -c 'reviewer=claude' "$T/err")"
 check "el PASS guarda la huella del parche" 1 "$(ls "$REPO/.git/phoenix" | grep -c '^patch-')"
 STUB=FAIL review >/dev/null
 echo c > "$REPO/a.txt"; g commit -qam arreglo
@@ -79,8 +79,8 @@ cp "$T/stub.bak" "$T/bin/codex"; cp "$T/claude.bak" "$T/bin/claude"
 saved() { cp "$T/stub.bak" "$T/bin/codex"; cp "$T/claude.bak" "$T/bin/claude"; }
 echo uno > "$REPO/suelto"
 rm -f "$REPO/.git/phoenix/authors-rama"
-STUB_TOUCH="$REPO/suelto" "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1
-check "editar un archivo sin seguimiento cuenta como autoría" gemini "$(sort -u "$REPO/.git/phoenix/authors-rama" 2>/dev/null)"
+STUB_TOUCH="$REPO/suelto" PHOENIX_PRESSURE_CODEX=0 PHOENIX_PRESSURE_GEMINI=1.8 PHOENIX_PRESSURE_CLAUDE=1.8 "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1
+check "editar un archivo sin seguimiento cuenta como autoría" codex "$(sort -u "$REPO/.git/phoenix/authors-rama" 2>/dev/null)"
 rm -f "$REPO/suelto" "$REPO/.git/phoenix/authors-rama"
 g checkout -qb qa/uno; mkdir -p "$REPO/.git/phoenix"; STUB_TOUCH="$REPO/n" "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1; rm -f "$REPO/n"
 g checkout -qb qa-uno  # (la autoría ya no bloquea al juez: se quitó la prueba de ramas parecidas)
@@ -124,14 +124,15 @@ GEMINI_ORCH=1 "$HERE/gemini-rescue.sh" gemini-helium high hola >/dev/null 2>&1
 check "GEMINI_ORCH no toca otros modelos" 1 "$(grep -c '^gemini-helium-high$' "$T/args")"
 
 # --- cuota: el proveedor que se quedó sin cuota se salta un rato
-printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/codex"
-review >/dev/null
-check "sin cuota queda en enfriamiento" 1 "$(ls "$T/cool" 2>/dev/null | grep -c '^phoenix-cooldown-codex$')"
-review >/dev/null
-check "proveedor en enfriamiento no se intenta" 0 "$(grep -c -- '-> codex:' "$T/err")"
-printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/claude"; cp "$T/bin/claude" "$T/bin/agy"
-review >/dev/null; review >/dev/null
-check "si todos están en enfriamiento, se intentan igual" 1 "$(grep -c -- '-> codex:' "$T/err")"
+printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/claude"
+PHOENIX_PRESSURE_CLAUDE=0 PHOENIX_PRESSURE_CODEX=0.8 PHOENIX_PRESSURE_GEMINI=0.8 review >/dev/null
+check "sin cuota queda en enfriamiento" 1 "$(ls "$T/cool" 2>/dev/null | grep -c '^phoenix-cooldown-claude$')"
+PHOENIX_PRESSURE_CLAUDE=0 PHOENIX_PRESSURE_CODEX=0.8 PHOENIX_PRESSURE_GEMINI=0.8 review >/dev/null
+check "proveedor en enfriamiento no se intenta" 0 "$(grep -c -- '-> claude:' "$T/err")"
+printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/codex"; cp "$T/bin/codex" "$T/bin/agy"
+PHOENIX_PRESSURE_CLAUDE=0 PHOENIX_PRESSURE_CODEX=0.8 PHOENIX_PRESSURE_GEMINI=0.8 review >/dev/null
+PHOENIX_PRESSURE_CLAUDE=0 PHOENIX_PRESSURE_CODEX=0.8 PHOENIX_PRESSURE_GEMINI=0.8 review >/dev/null
+check "si todos están en enfriamiento, se intentan igual" 1 "$(grep -c -- '-> claude:' "$T/err")"
 rm -rf "$T/cool"; saved; cp "$T/stub.bak" "$T/bin/agy"
 
 # --- tope de rondas
@@ -172,7 +173,7 @@ PBIN="$HERE/phoenix-pressure.sh"
 PHOME="$T/phome"
 mkdir -p "$PHOME/.claude/cache"
 cp "$HOME/.claude/phoenix-models.json" "$PHOME/.claude/"
-pcall() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI HOME="$PHOME" "$PBIN" "$@" 2>"$T/perr"; }
+pcall() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" "$PBIN" "$@" 2>"$T/perr"; }
 P_DEF=$(pcall)
 check "phoenix-pressure.sh sin arg imprime un número" 1 "$(awk -v v="$P_DEF" 'BEGIN{print (v ~ /^[0-9]+(\.[0-9]+)?$/) ? 1 : 0}')"
 P_C50=$(pcall set codex 50)
@@ -207,7 +208,7 @@ check "gemini calcula presión desde ledger local (>0)" 1 "$(awk -v v="$(pcall g
 # --- presión neutral para proveedores sin dato real
 rm -f "$PHOME/.claude/cache/phoenix-ledger.tsv" "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
 pcall clear >/dev/null
-pcall_env() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI HOME="$PHOME" "$@" "$PBIN" gemini 2>"$T/perr"; }
+pcall_env() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" "$@" "$PBIN" gemini 2>"$T/perr"; }
 check "gemini sin dato usa promedio neutral de claude y codex" "0.50 1" \
   "$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.60 PHOENIX_PRESSURE_CODEX=0.40) $(grep -c 'neutral de claude,codex' "$T/perr")"
 rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
@@ -232,5 +233,51 @@ rm -f "$PHOME/.claude/cache/phoenix-ledger.tsv"
 pcall clear >/dev/null
 P_EMPTY=$(pcall gemini)
 check "sin dato real en ningún proveedor no cuelga ni recurre (0.00)" "0 0.00" "$? $P_EMPTY"
+
+# --- hallazgos del juez (puntos 1-5)
+# 1. claude con 0 tokens (sin transcripts ni override) no entra al promedio neutral y cae a neutral
+rm -f "$PHOME/.claude/.phoenix-pressure.cache" "$PHOME/.claude/.phoenix-pressure.cache.gemini" "$PHOME/.claude/cache/phoenix-ledger.tsv"
+check "claude sin transcripts no entra al neutral (gemini=codex=0.80)" "0.80 1" \
+  "$(pcall_env PHOENIX_PRESSURE_CODEX=0.80) $(grep -c 'neutral de codex' "$T/perr")"
+P_CLAUDE_N=$(env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI -u PHOENIX_LEDGER HOME="$PHOME" PHOENIX_PRESSURE_CODEX=0.80 "$PBIN" claude 2>"$T/perr")
+check "claude sin transcripts cae a max(0, neutral)" "0.80" "$P_CLAUDE_N"
+
+# 2. codex usa el ÚLTIMO evento rate_limits (primary o secondary semanal); si no tiene semanal vigente, cae al ledger
+mkdir -p "$PHOME/.codex/sessions/2026/12/20"
+{
+  printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":10.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS + 302400))"
+  printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":90.0,"window_minutes":300,"resets_at":%s},"secondary":{"used_percent":50.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS + 18000))" "$((NOW_TS + 302400))"
+} > "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+check "codex lee ventana semanal en secondary del último rate_limits (~1.00)" "1.00" "$(pcall codex)"
+{
+  printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":50.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS + 302400))"
+  printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":90.0,"window_minutes":300,"resets_at":%s}}}}\n' "$((NOW_TS + 18000))"
+} > "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+check "si último rate_limits no tiene ventana semanal vigente cae al ledger" "0.00" "$(pcall codex)"
+
+# 3. codex no lee ni escribe caché
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.codex"
+printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":50.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS + 302400))" \
+  > "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+pcall codex >/dev/null
+check "codex no escribe caché" 0 "$([ -f "$PHOME/.claude/.phoenix-pressure.cache.codex" ] && echo 1 || echo 0)"
+rm -f "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+echo "$NOW_TS 9.99" > "$PHOME/.claude/.phoenix-pressure.cache.codex"
+check "codex no lee caché" "0.00" "$(pcall codex)"
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.codex"
+
+# 4. phoenix-pressure.sh respeta PHOENIX_LEDGER
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini" "$PHOME/.claude/cache/phoenix-ledger.tsv"
+printf '%s\tgemini\tBUILDER\t240000000\n' "$NOW_TS" > "$T/custom-ledger.tsv"
+check "phoenix-pressure.sh respeta PHOENIX_LEDGER" 1 \
+  "$(awk -v v="$(pcall_env PHOENIX_LEDGER="$T/custom-ledger.tsv")" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
+
+# 5. smart-rescue.sh registra en el ledger intentos con OUT no vacío aunque exit != 0
+rm -f "$T/ledger-fail.tsv"
+printf '#!/bin/sh\necho "salida parcial"\nexit 1\n' > "$T/bin/codex"
+PHOENIX_LEDGER="$T/ledger-fail.tsv" review >/dev/null
+check "ledger registra intento fallido con OUT no vacío" "codex 14" \
+  "$(awk -F'\t' '$2=="codex"{print $2, $4}' "$T/ledger-fail.tsv" 2>/dev/null | head -n 1)"
+saved
 
 echo "fallos: $FAILS"; [ "$FAILS" -eq 0 ]

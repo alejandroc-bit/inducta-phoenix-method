@@ -63,3 +63,8 @@ Tras cada intento que devuelva salida (éxito o veredicto del juez), añade `epo
 - "Dato real" = env `PHOENIX_PRESSURE_<P>`, override, rollout vigente de Codex o proxy de transcripts de Claude. El ledger de Codex/Gemini no lo es.
 - Un proveedor que cae al ledger usa max(ledger, promedio de los otros con dato real). `set`/`clear` borran las cachés de los tres.
 - `phoenix-fanout-test.sh` usa un ledger temporal. La tabla 3.1 del skill describe los tres proveedores.
+
+## 8) Correcciones tras el juez y alcance (20 dic 2026)
+- Alcance: README.md y docs/CLAUDE-global-block.md son parte del cambio; describen el comportamiento nuevo y quedarían falsos sin actualizarse.
+- Claude sin transcripts no cuenta como dato real; Codex usa su último evento (ventana semanal en primary o secondary) y no usa caché; el lector respeta PHOENIX_LEDGER; el ledger registra todo intento con salida.
+- Neon orquestador: la llamada real se verificó el 20 dic 2026 FUERA del sandbox del juez (agy necesita abrir un puerto local, que ese sandbox prohíbe). Salida: "Delegado al subagente letter-counter (Gemini Helium (High))" y última línea "VERDICT: PASS". No requiere re-verificación en sandbox.

@@ -15,7 +15,7 @@ set -uo pipefail
 
 REGISTRY="${HOME}/.claude/phoenix-models.json"
 OVERRIDE="${HOME}/.claude/phoenix-usage.json"
-LEDGER="${HOME}/.claude/cache/phoenix-ledger.tsv"
+LEDGER="${PHOENIX_LEDGER:-${HOME}/.claude/cache/phoenix-ledger.tsv}"
 CACHE_TTL=600
 
 valid_provider() {
@@ -133,9 +133,8 @@ esac
 CACHE=$(cache_for "$PROVIDER")
 NOW=$(date +%s)
 
-# Caché por proveedor: medir tokens en cada rescate sería caro y no cambia en minutos.
-# En consultas internas (PHOENIX_NO_NEUTRAL=1), codex/gemini no leen caché para no reutilizar un neutral previo.
-if [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ] || [ "$PROVIDER" = "claude" ]; then
+# Caché por proveedor (codex nunca lee/escribe caché; en consultas internas tampoco se lee/escribe).
+if [ "$PROVIDER" != "codex" ] && [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ]; then
   if [ -f "$CACHE" ]; then
     CACHED_AT=$(cut -d' ' -f1 < "$CACHE" 2>/dev/null || echo 0)
     if [ $(( NOW - CACHED_AT )) -lt "$CACHE_TTL" ]; then
@@ -163,14 +162,18 @@ if [ "$PROVIDER" = "codex" ] && [ -d "${HOME}/.codex/sessions" ]; then
   if [ -n "$LATEST_ROLLOUT" ] && [ -f "$LATEST_ROLLOUT" ]; then
     RL_LINE=$(tail -n 200 "$LATEST_ROLLOUT" 2>/dev/null \
       | grep '"rate_limits"' \
+      | tail -n 1 \
       | jq -R -r 'fromjson? // empty
-          | (.payload.rate_limits.primary // .rate_limits.primary // empty)
+          | (.payload.rate_limits // .rate_limits // empty)
+          | select(type == "object")
+          | (.primary, .secondary)
           | select(type == "object"
               and (.used_percent | type) == "number"
               and (.window_minutes | type) == "number"
-              and (.resets_at | type) == "number")
+              and (.resets_at | type) == "number"
+              and .window_minutes >= 10000 and .window_minutes <= 10160)
           | "\(.used_percent) \(.window_minutes) \(.resets_at)"' 2>/dev/null \
-      | tail -n 1)
+      | head -n 1)
     if [ -n "$RL_LINE" ]; then
       read -r RL_PCT RL_WIN RL_RESET <<< "$RL_LINE"
       if awk -v w="$RL_WIN" -v r="$RL_RESET" -v n="$NOW" 'BEGIN{exit !(w >= 10000 && w <= 10160 && r > n)}'; then
@@ -218,6 +221,10 @@ if [ -z "$USED_FRAC" ]; then
           'fromjson? // empty | select((.timestamp // "") >= $ws) | (.message.usage.output_tokens // 0)' 2>/dev/null \
       | awk '{s+=$1} END{print s+0}')
     TOKENS=${TOKENS:-0}
+    if ! awk -v t="$TOKENS" 'BEGIN{exit !(t+0 > 0)}'; then
+      [ "${PHOENIX_NO_NEUTRAL:-0}" = "1" ] && exit 0
+      FALLBACK_LEDGER=1
+    fi
     USED_FRAC=$(awk -v t="$TOKENS" -v b="$BUDGET" 'BEGIN{printf "%.6f", (b>0 ? t/b : 0)}')
     SOURCE="tokens-locales (${TOKENS}/${BUDGET})"
   else
@@ -273,6 +280,8 @@ else
   echo "[PHOENIX-QUOTA:${PROVIDER}] presión=${PRESSURE} | consumido=$(awk -v u="$USED_FRAC" 'BEGIN{printf "%.0f%%", u*100}') | restan ${DAYS_LEFT}d del reset | fuente: ${SOURCE}" >&2
 fi
 
-mkdir -p "$(dirname "$CACHE")" 2>/dev/null
-echo "$NOW $PRESSURE" > "$CACHE" 2>/dev/null || true
+if [ "$PROVIDER" != "codex" ] && [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ]; then
+  mkdir -p "$(dirname "$CACHE")" 2>/dev/null
+  echo "$NOW $PRESSURE" > "$CACHE" 2>/dev/null || true
+fi
 echo "$PRESSURE"

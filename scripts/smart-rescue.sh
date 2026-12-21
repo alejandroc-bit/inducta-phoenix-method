@@ -268,7 +268,7 @@ while IFS= read -r entry; do
     *)      continue ;;
   esac
   # Ledger local de salida por proveedor (nunca aborta el router).
-  [ $STATUS -eq 0 ] && [ -n "$OUT" ] && { _L="${PHOENIX_LEDGER:-$HOME/.claude/cache/phoenix-ledger.tsv}"; mkdir -p "$(dirname "$_L")" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$PROVIDER" "$TIER" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" >> "$_L" 2>/dev/null || true; }
+  [ -n "$OUT" ] && { _L="${PHOENIX_LEDGER:-$HOME/.claude/cache/phoenix-ledger.tsv}"; mkdir -p "$(dirname "$_L")" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$PROVIDER" "$TIER" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" >> "$_L" 2>/dev/null || true; }
 
   # Quien escribió, queda anotado (aunque luego haya fallado).
   if [ -n "$BEFORE" ] && [ "$(snapshot)" != "$BEFORE" ]; then
