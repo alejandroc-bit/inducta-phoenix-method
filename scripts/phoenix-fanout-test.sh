@@ -19,7 +19,7 @@ case "$*" in
 esac
 XEOF
 cp "$T/bin/codex" "$T/bin/claude"; cp "$T/bin/codex" "$T/bin/agy"; chmod +x "$T/bin/"*
-export PATH="$T/bin:$PATH" STUB_DIR="$T" PHOENIX_DEPTH=0 PHOENIX_PRESSURE=0 PHOENIX_COOLDOWN_DIR="$T/cool" PHOENIX_WT_ROOT="$T/wt"
+export PATH="$T/bin:$PATH" STUB_DIR="$T" PHOENIX_DEPTH=0 PHOENIX_PRESSURE=0 PHOENIX_COOLDOWN_DIR="$T/cool" PHOENIX_WT_ROOT="$T/wt" PHOENIX_LEDGER="$T/ledger.tsv"
 
 REPO="$T/repo"; mkdir "$REPO"; git init -q -b main "$REPO"
 g() { git -C "$REPO" "$@"; }

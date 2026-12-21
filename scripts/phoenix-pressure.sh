@@ -33,6 +33,10 @@ cache_for() {
   fi
 }
 
+clear_caches() {
+  rm -f "$(cache_for claude)" "$(cache_for codex)" "$(cache_for gemini)"
+}
+
 is_num() {
   awk -v v="$1" 'BEGIN{exit !(v ~ /^[0-9]+(\.[0-9]+)?$/)}'
 }
@@ -73,12 +77,13 @@ case "${1:-}" in
       echo "[ERROR] No pude guardar el override en $OVERRIDE" >&2
       exit 1
     fi
-    rm -f "$(cache_for "$PROVIDER")"
+    clear_caches
     echo "[PHOENIX] Cuota ${PROVIDER} fijada en ${PCT}% consumido." >&2
     ;;
   clear)
     if [ -z "${2:-}" ]; then
-      rm -f "$OVERRIDE" "$(cache_for claude)" "$(cache_for codex)" "$(cache_for gemini)"
+      rm -f "$OVERRIDE"
+      clear_caches
       echo "[PHOENIX] Override de cuota eliminado; volviendo a estimación por tokens locales." >&2
       exit 0
     fi
@@ -99,7 +104,7 @@ case "${1:-}" in
         printf '%s\n' "$UPDATED" > "$TMP_OVR" && mv -f "$TMP_OVR" "$OVERRIDE"
       fi
     fi
-    rm -f "$(cache_for "$PROVIDER")"
+    clear_caches
     echo "[PHOENIX] Override de cuota ${PROVIDER} eliminado; volviendo a estimación local." >&2
     exit 0
     ;;
@@ -129,11 +134,14 @@ CACHE=$(cache_for "$PROVIDER")
 NOW=$(date +%s)
 
 # Caché por proveedor: medir tokens en cada rescate sería caro y no cambia en minutos.
-if [ -f "$CACHE" ]; then
-  CACHED_AT=$(cut -d' ' -f1 < "$CACHE" 2>/dev/null || echo 0)
-  if [ $(( NOW - CACHED_AT )) -lt "$CACHE_TTL" ]; then
-    cut -d' ' -f2 < "$CACHE"
-    exit 0
+# En consultas internas (PHOENIX_NO_NEUTRAL=1), codex/gemini no leen caché para no reutilizar un neutral previo.
+if [ "${PHOENIX_NO_NEUTRAL:-0}" != "1" ] || [ "$PROVIDER" = "claude" ]; then
+  if [ -f "$CACHE" ]; then
+    CACHED_AT=$(cut -d' ' -f1 < "$CACHE" 2>/dev/null || echo 0)
+    if [ $(( NOW - CACHED_AT )) -lt "$CACHE_TTL" ]; then
+      cut -d' ' -f2 < "$CACHE"
+      exit 0
+    fi
   fi
 fi
 
@@ -176,6 +184,7 @@ fi
 
 USED_FRAC=""
 SOURCE=""
+FALLBACK_LEDGER=0
 
 # Fuente (b): override manual en phoenix-usage.json (formato por proveedor o plano viejo = claude).
 if [ -f "$OVERRIDE" ]; then
@@ -212,6 +221,10 @@ if [ -z "$USED_FRAC" ]; then
     USED_FRAC=$(awk -v t="$TOKENS" -v b="$BUDGET" 'BEGIN{printf "%.6f", (b>0 ? t/b : 0)}')
     SOURCE="tokens-locales (${TOKENS}/${BUDGET})"
   else
+    if [ "${PHOENIX_NO_NEUTRAL:-0}" = "1" ]; then
+      # Consulta interna para neutral: el ledger no es dato real; no aporta ni cachea.
+      exit 0
+    fi
     TOKENS=0
     if [ -f "$LEDGER" ]; then
       TOKENS=$(awk -F'\t' -v p="$PROVIDER" -v ws="$WEEK_START" \
@@ -220,6 +233,7 @@ if [ -z "$USED_FRAC" ]; then
     fi
     USED_FRAC=$(awk -v t="$TOKENS" -v b="$BUDGET" 'BEGIN{printf "%.6f", (b>0 ? t/b : 0)}')
     SOURCE="ledger-local (${TOKENS}/${BUDGET})"
+    FALLBACK_LEDGER=1
   fi
 fi
 
@@ -227,6 +241,30 @@ PRESSURE=$(awk -v u="$USED_FRAC" -v e="$ELAPSED" 'BEGIN{
   tf = e / 604800; if (tf < 0.02) tf = 0.02;
   printf "%.2f", u / tf
 }')
+
+# Si cayó al ledger (no es dato real), usar max(ledger, promedio de los otros con dato real).
+if [ "$FALLBACK_LEDGER" = "1" ]; then
+  SELF="${BASH_SOURCE[0]:-$0}"
+  N_SUM="0"
+  N_CNT=0
+  N_FROM=""
+  for other in claude codex gemini; do
+    [ "$other" = "$PROVIDER" ] && continue
+    OP=$(PHOENIX_NO_NEUTRAL=1 bash "$SELF" "$other" 2>/dev/null || true)
+    if [ -n "$OP" ] && is_num "$OP"; then
+      N_SUM=$(awk -v s="$N_SUM" -v v="$OP" 'BEGIN{printf "%.6f", s + v}')
+      N_CNT=$((N_CNT + 1))
+      N_FROM="${N_FROM:+${N_FROM},}${other}"
+    fi
+  done
+  if [ "$N_CNT" -gt 0 ]; then
+    NEUTRAL=$(awk -v s="$N_SUM" -v c="$N_CNT" 'BEGIN{printf "%.2f", s / c}')
+    if awk -v n="$NEUTRAL" -v p="$PRESSURE" 'BEGIN{exit !(n > p)}'; then
+      SOURCE="neutral de ${N_FROM} (${NEUTRAL}; ledger=${PRESSURE} [${TOKENS}/${BUDGET}])"
+      PRESSURE="$NEUTRAL"
+    fi
+  fi
+fi
 
 DAYS_LEFT=$(awk -v e="$ELAPSED" 'BEGIN{printf "%.1f", (604800 - e)/86400}')
 if [ "$PROVIDER" = "claude" ]; then

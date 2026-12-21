@@ -186,8 +186,10 @@ check "clear codex borra caché codex" 0 "$([ -f "$PHOME/.claude/.phoenix-pressu
 pcall clear >/dev/null
 check "clear sin arg borra phoenix-usage.json" 0 "$([ -f "$PHOME/.claude/phoenix-usage.json" ] && echo 1 || echo 0)"
 printf '{"pct_used": 60, "as_of": "2026-12-20T00:00:00Z"}\n' > "$PHOME/.claude/phoenix-usage.json"
-check "formato plano viejo aplica a claude (>0)" 1 "$(awk -v v="$(pcall claude)" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
-check "formato plano viejo no aplica a codex (0.00)" "0.00" "$(pcall codex)"
+P_CLAUDE_FLAT=$(pcall claude)
+check "formato plano viejo aplica a claude (>0)" 1 "$(awk -v v="$P_CLAUDE_FLAT" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
+P_CODEX_FLAT=$(pcall codex)
+check "formato plano viejo no aplica a codex como override (usa neutral de claude)" "$P_CLAUDE_FLAT 1" "$P_CODEX_FLAT $(grep -c 'neutral de claude' "$T/perr")"
 pcall clear >/dev/null
 mkdir -p "$PHOME/.codex/sessions/2026/12/20"
 NOW_TS=$(date +%s)
@@ -201,5 +203,34 @@ check "rollout vencido cae a ledger (0.00)" "0.00" "$(pcall codex)"
 printf '%s\tgemini\tBUILDER\t240000000\n' "$NOW_TS" > "$PHOME/.claude/cache/phoenix-ledger.tsv"
 rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
 check "gemini calcula presión desde ledger local (>0)" 1 "$(awk -v v="$(pcall gemini)" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
+
+# --- presión neutral para proveedores sin dato real
+rm -f "$PHOME/.claude/cache/phoenix-ledger.tsv" "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+pcall clear >/dev/null
+pcall_env() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI HOME="$PHOME" "$@" "$PBIN" gemini 2>"$T/perr"; }
+check "gemini sin dato usa promedio neutral de claude y codex" "0.50 1" \
+  "$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.60 PHOENIX_PRESSURE_CODEX=0.40) $(grep -c 'neutral de claude,codex' "$T/perr")"
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
+printf '%s\tgemini\tBUILDER\t240000000\n' "$NOW_TS" > "$PHOME/.claude/cache/phoenix-ledger.tsv"
+P_GLED=$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.20 PHOENIX_PRESSURE_CODEX=0.40)
+check "ledger de gemini por encima del neutral gana el ledger" "1 1" \
+  "$(awk -v v="$P_GLED" 'BEGIN{print (v+0 > 0.30) ? 1 : 0}') $(grep -c 'ledger-local' "$T/perr")"
+P_GOVR_BASE=$(pcall set gemini 10)
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
+P_GOVR=$(pcall_env PHOENIX_PRESSURE_CLAUDE=0.90 PHOENIX_PRESSURE_CODEX=0.80)
+check "con override de gemini se usa el override tal cual" "$P_GOVR_BASE 1" \
+  "$P_GOVR $(grep -c 'override /usage (10%)' "$T/perr")"
+touch "$PHOME/.claude/.phoenix-pressure.cache" "$PHOME/.claude/.phoenix-pressure.cache.codex" "$PHOME/.claude/.phoenix-pressure.cache.gemini"
+pcall set codex 50 >/dev/null
+check "set de un proveedor borra cachés de los otros" 0 \
+  "$(( $([ -f "$PHOME/.claude/.phoenix-pressure.cache" ] && echo 1 || echo 0) + $([ -f "$PHOME/.claude/.phoenix-pressure.cache.gemini" ] && echo 1 || echo 0) ))"
+touch "$PHOME/.claude/.phoenix-pressure.cache" "$PHOME/.claude/.phoenix-pressure.cache.codex" "$PHOME/.claude/.phoenix-pressure.cache.gemini"
+pcall clear codex >/dev/null
+check "clear de un proveedor borra cachés de todos" 0 \
+  "$(( $([ -f "$PHOME/.claude/.phoenix-pressure.cache" ] && echo 1 || echo 0) + $([ -f "$PHOME/.claude/.phoenix-pressure.cache.codex" ] && echo 1 || echo 0) + $([ -f "$PHOME/.claude/.phoenix-pressure.cache.gemini" ] && echo 1 || echo 0) ))"
+rm -f "$PHOME/.claude/cache/phoenix-ledger.tsv"
+pcall clear >/dev/null
+P_EMPTY=$(pcall gemini)
+check "sin dato real en ningún proveedor no cuelga ni recurre (0.00)" "0 0.00" "$? $P_EMPTY"
 
 echo "fallos: $FAILS"; [ "$FAILS" -eq 0 ]

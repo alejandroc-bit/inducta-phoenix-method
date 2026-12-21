@@ -58,3 +58,8 @@ Tras cada intento que devuelva salida (éxito o veredicto del juez), añade `epo
 - BUILDER: gemini-4-neon high, gpt-6.3-astra high, claude-fable-5-2 medium. REVIEWER: gpt-6.2-sol high, gemini-4-neon high, opus high.
 - FRONTIER: gpt-6.3-astra high, gemini-4-neon xhigh, claude-fable-5-2 high. Claude nunca por encima de high.
 - Skill: Opus principal -> ARCHITECT; Sonnet sub-coach de módulo (claude -p --model sonnet --effort high); Haiku explora.
+
+## 7) Presión neutral sin dato de cuota (aprobado por Alejandro, 20 dic 2026)
+- "Dato real" = env `PHOENIX_PRESSURE_<P>`, override, rollout vigente de Codex o proxy de transcripts de Claude. El ledger de Codex/Gemini no lo es.
+- Un proveedor que cae al ledger usa max(ledger, promedio de los otros con dato real). `set`/`clear` borran las cachés de los tres.
+- `phoenix-fanout-test.sh` usa un ledger temporal. La tabla 3.1 del skill describe los tres proveedores.

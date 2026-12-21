@@ -76,15 +76,15 @@ No asumas nombres fijos de modelos; delega siempre por **Tier de Capacidad** usa
 ### 3.1 Delegación Adaptativa por Presión de Cuota
 **Regla invariable: Claude es siempre el orquestador y el punto de partida.** Los tiers de orquestación (`ARCHITECT`, `FRONTIER`) nunca se degradan: a cualquier presión, Claude planea, define contratos, abre sesiones y subsesiones y sintetiza. Lo que se adapta es **quién ejecuta**, no quién decide.
 
-El router mide la **presión** = cuota Claude consumida ÷ fracción de la semana transcurrida (`~/.claude/scripts/phoenix-pressure.sh`). A mayor ritmo de quema, mayor delegación de la ejecución a Codex/Gemini:
+El router mide la **presión** de cada suscripción (Claude, Codex, Gemini) = cuota semanal consumida ÷ fracción de la semana transcurrida (`~/.claude/scripts/phoenix-pressure.sh <proveedor>`), y ordena cada tier por `lugar × quota.rank_weight (0.3) + presión`: el primer lugar cede si va más acelerado que el siguiente, para usar las tres parejo.
 
-| Presión | Claude planea | Ejecución (`SCOUT`/`WORKER`/`BUILDER`/`LONG_CONTEXT`/`SECURITY`) |
-| :--- | :--- | :--- |
-| `< 1.0` (holgada) | Sí, al frente | Orden normal del tier. Claude **puede** delegar a sus propios subagentes (`sonnet`, `haiku`) sin restricción. |
-| `>= 1.0` (proyectado a agotarse antes del reset) | Sí, al frente | Claude baja al final de cada tier: Codex y Gemini atienden primero. Reserva los subagentes Claude para tareas atómicas (<15 turnos). |
-| `>= 1.5` (riesgo máximo) | Sí, al frente — **solo planea y abre subsesiones** | Claude se excluye del tier. **Todo** el trabajo lo hacen Gemini o Codex vía `smart-rescue.sh`. Cero subagentes Claude. |
+| Presión de un proveedor | Qué pasa con él en el tier |
+| :--- | :--- |
+| `< 1.0` (holgada) | Compite con su lugar + presión. |
+| `>= 1.0` (proyectado a agotarse antes del reset) | Baja al final. Si es Claude, reserva sus subagentes para tareas atómicas (<15 turnos). |
+| `>= 1.5` (riesgo máximo) | Sale del tier (salvo que no quede nadie). Si es Claude: solo planea y abre subsesiones; cero subagentes Claude. |
 
-- Alimenta el dato real con `phoenix-pressure.sh set <pct>` usando el porcentaje de `/usage`; sin override se estima con los tokens de salida locales de la semana contra `quota.weekly_output_token_budget`.
+- Dato real: `phoenix-pressure.sh set <claude|codex|gemini> <pct>`. Sin él: Codex se lee de sus sesiones, Claude se estima con los tokens locales, y un proveedor sin dato (p. ej. Gemini) toma el promedio de los que sí lo tienen.
 - Inspecciona la cadena resuelta sin gastar cuota: `PHOENIX_DRY_RUN=1 smart-rescue.sh <TIER> <prompt_file>`.
 
 ### 4. Higiene de Cuota y Retorno
