@@ -8,6 +8,7 @@ Lo usamos todos los días en [Inducta](https://inducta.io). Es nuestro primer ap
 
 - **Router por niveles.** `smart-rescue.sh <NIVEL> <prompt>` elige el modelo según `phoenix-models.json`. Niveles: `SCOUT`, `WORKER`, `BUILDER`, `REVIEWER`, `ARCHITECT`, `FRONTIER`, `LONG_CONTEXT`, `SECURITY`.
 - **Relevo.** Si un proveedor falla, pasa al siguiente. El que falla por cuota se salta 30 minutos.
+- **Uso parejo.** El orden de cada tier se adapta a la presión semanal de cada suscripción (Claude, Codex, Gemini): el primer lugar cede si va más acelerado que el siguiente. Codex se lee de su propia cuota; para Claude y Gemini puedes fijar el dato real con `phoenix-pressure.sh set <proveedor> <pct>`.
 - **Juez independiente.** Ningún cambio está hecho sin `smart-rescue.sh REVIEWER <spec>`: un agente fresco juzga el commit contra el contrato, en una copia desechable. Sólo los hallazgos bloqueantes dan FAIL. Tras 2 FAIL seguidos el router se detiene y decide una persona.
 - **Compuertas.** `phoenix-pre-push.sh` y `phoenix-merge.sh` frenan lo que no tiene PASS.
 - **Sesiones en paralelo.** `phoenix-fanout.sh <carpeta_de_tareas>` corre una sesión por tarea, cada una en su propio worktree con su constructor y su juez, y luego integra con un juez final.
@@ -62,7 +63,7 @@ No gastan cuota: los modelos son simulados. Deben terminar con `fallos: 0`. `pho
 
 ## Estado
 
-Las pruebas cubren el router con modelos simulados. Las sesiones en paralelo y el modo orquestador de Gemini (`GEMINI_ORCH=1`) son nuevos y todavía tienen poco uso real.
+Las pruebas cubren el router con modelos simulados. Las sesiones en paralelo, el modo orquestador de Gemini (Neon siempre orquesta y delega en Helium; `GEMINI_ORCH=0` lo llama directo) y el orden adaptativo por cuota son nuevos y todavía tienen poco uso real.
 
 ## Licencia
 

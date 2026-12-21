@@ -142,34 +142,51 @@ $PROMPT"
   fi
 fi
 
-# 4. Reordenamiento adaptativo por presión de cuota Claude.
-#    A mayor ritmo de quema de Claude, mayor delegación a Codex/Gemini.
+# 4. Reordenamiento adaptativo por presión de cuota de cada proveedor (claude, codex, gemini).
+#    puntaje(i) = i*W + P + (P>=soft ? 10 : 0); se excluyen P >= hard salvo que no quede ninguno.
+case "$0" in /*) PRESSURE_BIN="$(dirname "$0")/phoenix-pressure.sh" ;; *) PRESSURE_BIN="${HOME}/.claude/scripts/phoenix-pressure.sh" ;; esac
 SOFT=$(jq -r '.quota.soft_pressure // 1.0' "$REGISTRY")
 HARD=$(jq -r '.quota.hard_pressure // 1.5' "$REGISTRY")
-PRESSURE=${PHOENIX_PRESSURE:-$("${HOME}/.claude/scripts/phoenix-pressure.sh" 2>/dev/null || echo 0)}
-MODE=$(awk -v p="${PRESSURE:-0}" -v s="$SOFT" -v h="$HARD" 'BEGIN{
-  if (p >= h) print "hard"; else if (p >= s) print "soft"; else print "normal"
-}')
-
-# Claude nunca pierde la silla del orquestador: en los tiers de planeación sigue
-# primero a cualquier presión. Lo que se degrada es la EJECUCIÓN, no el plan.
+RANK_WEIGHT=$(jq -r '.quota.rank_weight // 0.3' "$REGISTRY")
 IS_ORCH=$(jq -r --arg t "$TIER" '[(.quota.orchestrator_tiers // ["ARCHITECT","FRONTIER"])[] | select(. == $t)] | length' "$REGISTRY")
-if [ "$IS_ORCH" -gt 0 ] && [ "$MODE" != "normal" ]; then
-  echo "[QUOTA] Presión ${PRESSURE} pero $TIER es tier de orquestación: Claude se mantiene al frente (solo planea y abre subsesiones)." >&2
-  MODE="normal"
-fi
 
-case "$MODE" in
-  hard)
-    echo "[QUOTA] Presión ${PRESSURE} >= ${HARD}: excluyendo Claude de $TIER (salvo único proveedor)." >&2
-    CANDIDATES=$(jq -c --arg t "$TIER" '.tiers[$t] | (map(select(.provider != "claude"))) as $alt
-      | (if ($alt | length) > 0 then $alt else . end) | .[]' "$REGISTRY") ;;
-  soft)
-    echo "[QUOTA] Presión ${PRESSURE} >= ${SOFT}: Claude degradado al final de $TIER." >&2
-    CANDIDATES=$(jq -c --arg t "$TIER" '.tiers[$t] | sort_by(.provider == "claude") | .[]' "$REGISTRY") ;;
-  *)
-    CANDIDATES=$(jq -c --arg t "$TIER" '.tiers[$t][]' "$REGISTRY") ;;
-esac
+PRESSURES_JSON="{}"
+P_LOG=""
+P_DRY=""
+for p in $(jq -r --arg t "$TIER" '[(.tiers[$t] // [])[].provider] | unique[]' "$REGISTRY"); do
+  if [ "$IS_ORCH" -gt 0 ] && [ "$p" = "claude" ]; then
+    pv="0"
+  else
+    pv=$("$PRESSURE_BIN" "$p" 2>/dev/null || echo 0)
+    pv=$(awk -v v="$pv" 'BEGIN{if (v ~ /^([0-9]+(\.[0-9]+)?|\.[0-9]+)$/) printf "%s", (v ~ /^\./ ? "0" v : v); else printf "0"}')
+  fi
+  PRESSURES_JSON=$(jq -cn --argjson obj "$PRESSURES_JSON" --arg k "$p" --argjson v "$pv" '$obj + {($k): $v}')
+  P_LOG="${P_LOG:+$P_LOG }${p}=${pv}"
+  P_DRY="${P_DRY:+$P_DRY,}${p}:${pv}"
+done
+
+CANDIDATES=$(jq -c \
+  --arg t "$TIER" \
+  --argjson p "$PRESSURES_JSON" \
+  --argjson w "$RANK_WEIGHT" \
+  --argjson soft "$SOFT" \
+  --argjson hard "$HARD" '
+  (.tiers[$t] // [])
+  | to_entries
+  | map(. + {p: ($p[.value.provider] // 0)})
+  | (map(select(.p < $hard))) as $kept
+  | (if ($kept | length) > 0 then $kept else . end)
+  | sort_by([((.key * $w + .p + (if .p >= $soft then 10 else 0 end)) * 1000000 | round), .key])
+  | .[].value
+' "$REGISTRY")
+
+ORIG_ORDER=$(jq -r --arg t "$TIER" '[(.tiers[$t] // [])[].provider] | join(",")' "$REGISTRY")
+FINAL_ORDER=$(echo "$CANDIDATES" | jq -rs '[.[].provider] | join(",")')
+if [ "$FINAL_ORDER" != "$ORIG_ORDER" ]; then
+  echo "[QUOTA] ${P_LOG} | orden $TIER: ${FINAL_ORDER}" >&2
+else
+  echo "[QUOTA] ${P_LOG}" >&2
+fi
 
 # 5. Nadie se califica a sí mismo: el juez es SIEMPRE un proceso fresco, sin la conversación de quien escribió.
 #    Puede compartir modelo o proveedor con el autor (Alejandro, 20 dic 2026); manda el orden del tier.
@@ -186,7 +203,7 @@ fi
 
 # Inspección sin gastar cuota: PHOENIX_DRY_RUN=1 imprime la cadena resuelta y sale.
 if [ "${PHOENIX_DRY_RUN:-0}" = "1" ]; then
-  echo "TIER=$TIER MODE=$MODE PRESSURE=$PRESSURE"
+  echo "TIER=$TIER PRESSURE=$P_DRY"
   echo "$CANDIDATES" | jq -r '"  -> \(.provider):\(.model) (\(.effort))"'
   exit 0
 fi
@@ -250,6 +267,8 @@ while IFS= read -r entry; do
     claude) OUT=$(claude -p "$PROMPT" --model "$MODEL" --effort "$EFFORT" ${CLAUDE_RO[@]+"${CLAUDE_RO[@]}"} --max-turns "$CLAUDE_TURNS" 2>"$ERRLOG" </dev/null); STATUS=$? ;;
     *)      continue ;;
   esac
+  # Ledger local de salida por proveedor (nunca aborta el router).
+  [ $STATUS -eq 0 ] && [ -n "$OUT" ] && { _L="${PHOENIX_LEDGER:-$HOME/.claude/cache/phoenix-ledger.tsv}"; mkdir -p "$(dirname "$_L")" 2>/dev/null && printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$PROVIDER" "$TIER" "$(printf '%s' "$OUT" | wc -c | tr -d ' ')" >> "$_L" 2>/dev/null || true; }
 
   # Quien escribió, queda anotado (aunque luego haya fallado).
   if [ -n "$BEFORE" ] && [ "$(snapshot)" != "$BEFORE" ]; then

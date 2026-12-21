@@ -4,7 +4,7 @@ set -u
 # Se prueban los scripts que están JUNTO a esta prueba, no los instalados.
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 ROUTER="$HERE/smart-rescue.sh"
-unset PHOENIX_AUTHOR PHOENIX_BASE PHOENIX_DRY_RUN
+unset PHOENIX_AUTHOR PHOENIX_BASE PHOENIX_DRY_RUN PHOENIX_PRESSURE_CLAUDE PHOENIX_PRESSURE_CODEX PHOENIX_PRESSURE_GEMINI
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (quería $2, salió $3)"; FAILS=$((FAILS+1)); fi; }
@@ -19,7 +19,7 @@ echo "respuesta"; echo "VERDICT: ${STUB:-PASS}"
 EOF
 cp "$T/bin/codex" "$T/bin/claude"; cp "$T/bin/codex" "$T/bin/agy"
 chmod +x "$T/bin/"*
-export PATH="$T/bin:$PATH" STUB_DIR="$T" PHOENIX_DEPTH=0 PHOENIX_PRESSURE=0 PHOENIX_COOLDOWN_DIR="$T/cool"
+export PATH="$T/bin:$PATH" STUB_DIR="$T" PHOENIX_DEPTH=0 PHOENIX_PRESSURE=0 PHOENIX_PRESSURE_CODEX=0 PHOENIX_PRESSURE_GEMINI=0 PHOENIX_COOLDOWN_DIR="$T/cool" PHOENIX_LEDGER="$T/ledger.tsv"
 g() { git -C "$REPO" -c user.name=t -c user.email=t@t.test "$@"; }
 
 echo '# Inducta Phoenix' > "$T/CLAUDE.md"
@@ -47,9 +47,9 @@ cp "$T/bin/codex" "$T/bin/agy"
 check "juez fresco tras un autor recordado" 0 "$(review)"
 rm -f "$REPO/.git/phoenix/authors-rama" "$REC"
 check "sin autor conocido juzga igual" 0 "$(review)"
-export PHOENIX_AUTHOR=claude
+export PHOENIX_AUTHOR=codex
 check "mismo proveedor que el autor puede juzgar (proceso fresco)" 0 "$(review)"
-check "juzgó claude sobre claude" 1 "$(grep -c 'reviewer=claude' "$T/err")"
+check "juzgó codex sobre codex" 1 "$(grep -c 'reviewer=codex' "$T/err")"
 check "el PASS guarda la huella del parche" 1 "$(ls "$REPO/.git/phoenix" | grep -c '^patch-')"
 STUB=FAIL review >/dev/null
 echo c > "$REPO/a.txt"; g commit -qam arreglo
@@ -80,7 +80,7 @@ saved() { cp "$T/stub.bak" "$T/bin/codex"; cp "$T/claude.bak" "$T/bin/claude"; }
 echo uno > "$REPO/suelto"
 rm -f "$REPO/.git/phoenix/authors-rama"
 STUB_TOUCH="$REPO/suelto" "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1
-check "editar un archivo sin seguimiento cuenta como autoría" codex "$(sort -u "$REPO/.git/phoenix/authors-rama" 2>/dev/null)"
+check "editar un archivo sin seguimiento cuenta como autoría" gemini "$(sort -u "$REPO/.git/phoenix/authors-rama" 2>/dev/null)"
 rm -f "$REPO/suelto" "$REPO/.git/phoenix/authors-rama"
 g checkout -qb qa/uno; mkdir -p "$REPO/.git/phoenix"; STUB_TOUCH="$REPO/n" "$ROUTER" WORKER "$T/task.md" "$REPO" >/dev/null 2>&1; rm -f "$REPO/n"
 g checkout -qb qa-uno  # (la autoría ya no bloquea al juez: se quitó la prueba de ramas parecidas)
@@ -117,19 +117,21 @@ GEMINI_ORCH=1 "$HERE/gemini-rescue.sh" gemini-4-neon xhigh hola >/dev/null 2>&1
 check "orquestador Neon, sin effort" 1 "$(grep -c '^gemini-pro-orchestrator-neon$' "$T/args")"
 check "  ...con Helium de worker" 1 "$(grep -c 'gemini-helium-high' "$T/args")"
 "$HERE/gemini-rescue.sh" gemini-4-neon xhigh hola >/dev/null 2>&1
-check "sin GEMINI_ORCH, Neon directo" 1 "$(grep -c '^gemini-4-neon-xhigh$' "$T/args")"
+check "por defecto Neon orquesta" 1 "$(grep -c '^gemini-pro-orchestrator-neon$' "$T/args")"
+GEMINI_ORCH=0 "$HERE/gemini-rescue.sh" gemini-4-neon xhigh hola >/dev/null 2>&1
+check "GEMINI_ORCH=0, Neon directo" 1 "$(grep -c '^gemini-4-neon-xhigh$' "$T/args")"
 GEMINI_ORCH=1 "$HERE/gemini-rescue.sh" gemini-helium high hola >/dev/null 2>&1
 check "GEMINI_ORCH no toca otros modelos" 1 "$(grep -c '^gemini-helium-high$' "$T/args")"
 
 # --- cuota: el proveedor que se quedó sin cuota se salta un rato
-printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/claude"
+printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/codex"
 review >/dev/null
-check "sin cuota queda en enfriamiento" 1 "$(ls "$T/cool" 2>/dev/null | grep -c '^phoenix-cooldown-claude$')"
+check "sin cuota queda en enfriamiento" 1 "$(ls "$T/cool" 2>/dev/null | grep -c '^phoenix-cooldown-codex$')"
 review >/dev/null
-check "proveedor en enfriamiento no se intenta" 0 "$(grep -c -- '-> claude:' "$T/err")"
-printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/codex"; cp "$T/bin/codex" "$T/bin/agy"
+check "proveedor en enfriamiento no se intenta" 0 "$(grep -c -- '-> codex:' "$T/err")"
+printf '#!/bin/sh\necho "Individual quota reached" >&2; exit 1\n' > "$T/bin/claude"; cp "$T/bin/claude" "$T/bin/agy"
 review >/dev/null; review >/dev/null
-check "si todos están en enfriamiento, se intentan igual" 1 "$(grep -c -- '-> claude:' "$T/err")"
+check "si todos están en enfriamiento, se intentan igual" 1 "$(grep -c -- '-> codex:' "$T/err")"
 rm -rf "$T/cool"; saved; cp "$T/stub.bak" "$T/bin/agy"
 
 # --- tope de rondas
@@ -141,5 +143,63 @@ check "  ...y entrega los hallazgos" 1 "$(grep -c '^respuesta$' "$T/out")"
 check "el Coach puede abrir otra ronda" 0 "$(PHOENIX_ROUNDS_RESET=1 review)"
 check "el PASS borra el contador" 0 "$(ls "$REPO/.git/phoenix" | grep -c '^rounds-')"
 g reset -q --hard "$HEAD_SHA"; rm -rf "$REPO/node_modules"
+
+# --- orden adaptativo por proveedor (PHOENIX_DRY_RUN=1, sin gastar cuota)
+dry_order() {
+  PHOENIX_DRY_RUN=1 "$ROUTER" "$1" "$T/task.md" "$REPO" 2>"$T/qerr" \
+    | sed -n 's/^  -> \([^:]*\):.*/\1/p' | paste -sd ',' -
+}
+DRY_EQ=$(PHOENIX_DRY_RUN=1 PHOENIX_PRESSURE_CLAUDE=0.2 PHOENIX_PRESSURE_CODEX=0.2 PHOENIX_PRESSURE_GEMINI=0.2 \
+  "$ROUTER" BUILDER "$T/task.md" "$REPO" 2>"$T/qerr")
+check "dry-run imprime TIER= y PRESSURE por proveedor" 1 "$(echo "$DRY_EQ" | grep -c '^TIER=BUILDER PRESSURE=claude:0.2,codex:0.2,gemini:0.2$')"
+check "presiones iguales/bajas mantienen orden del tier" "gemini,codex,claude" "$(echo "$DRY_EQ" | sed -n 's/^  -> \([^:]*\):.*/\1/p' | paste -sd ',' -)"
+check "gemini>=hard excluido en BUILDER" "codex,claude" \
+  "$(PHOENIX_PRESSURE_CLAUDE=0.1 PHOENIX_PRESSURE_CODEX=0.1 PHOENIX_PRESSURE_GEMINI=1.8 dry_order BUILDER)"
+check "si todos >=hard en BUILDER, se quedan todos" "gemini,codex,claude" \
+  "$(PHOENIX_PRESSURE_CLAUDE=1.8 PHOENIX_PRESSURE_CODEX=1.8 PHOENIX_PRESSURE_GEMINI=1.8 dry_order BUILDER)"
+check "1ro=0.9 vs 2do=0.1 (dif>W) sube el 2do al frente" "codex,gemini,claude" \
+  "$(PHOENIX_PRESSURE_CLAUDE=0.5 PHOENIX_PRESSURE_CODEX=0.1 PHOENIX_PRESSURE_GEMINI=0.9 dry_order BUILDER)"
+check "presión soft (1.2) manda al proveedor al final" "codex,claude,gemini" \
+  "$(PHOENIX_PRESSURE_CLAUDE=0.2 PHOENIX_PRESSURE_CODEX=0.2 PHOENIX_PRESSURE_GEMINI=1.2 dry_order BUILDER)"
+check "ARCHITECT con claude=2.0 NO excluye claude" "claude,gemini,codex" \
+  "$(PHOENIX_PRESSURE_CLAUDE=2.0 PHOENIX_PRESSURE_CODEX=0.1 PHOENIX_PRESSURE_GEMINI=0.1 dry_order ARCHITECT)"
+check "PHOENIX_PRESSURE legado sigue aplicando a claude" "gemini,codex" \
+  "$(unset PHOENIX_PRESSURE_CLAUDE; PHOENIX_PRESSURE=1.8 PHOENIX_PRESSURE_CODEX=0.1 PHOENIX_PRESSURE_GEMINI=0.1 dry_order BUILDER)"
+check "ledger registró intentos con salida" 1 "$([ -s "$T/ledger.tsv" ] && awk -F'\t' 'NF==4 && $1~/^[0-9]+$/ && $4~/^[0-9]+$/{ok=1} END{print ok+0}' "$T/ledger.tsv")"
+
+# --- phoenix-pressure.sh por proveedor sobre HOME temporal (sin tocar ~/.claude/phoenix-usage.json real)
+PBIN="$HERE/phoenix-pressure.sh"
+PHOME="$T/phome"
+mkdir -p "$PHOME/.claude/cache"
+cp "$HOME/.claude/phoenix-models.json" "$PHOME/.claude/"
+pcall() { env -u PHOENIX_PRESSURE -u PHOENIX_PRESSURE_CLAUDE -u PHOENIX_PRESSURE_CODEX -u PHOENIX_PRESSURE_GEMINI HOME="$PHOME" "$PBIN" "$@" 2>"$T/perr"; }
+P_DEF=$(pcall)
+check "phoenix-pressure.sh sin arg imprime un número" 1 "$(awk -v v="$P_DEF" 'BEGIN{print (v ~ /^[0-9]+(\.[0-9]+)?$/) ? 1 : 0}')"
+P_C50=$(pcall set codex 50)
+check "set codex 50 guarda en phoenix-usage.json" 50 "$(jq -r '.codex.pct_used' "$PHOME/.claude/phoenix-usage.json" 2>/dev/null)"
+check "set codex 50 devuelve presión > 0" 1 "$(awk -v v="$P_C50" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
+pcall set claude 25 >/dev/null
+check "set claude 25 conserva codex" "25 50" "$(jq -r '"\(.claude.pct_used) \(.codex.pct_used)"' "$PHOME/.claude/phoenix-usage.json" 2>/dev/null)"
+pcall clear codex >/dev/null
+check "clear codex borra sólo codex y conserva claude" "25 null" "$(jq -r '"\(.claude.pct_used) \(.codex // "null")"' "$PHOME/.claude/phoenix-usage.json" 2>/dev/null)"
+check "clear codex borra caché codex" 0 "$([ -f "$PHOME/.claude/.phoenix-pressure.cache.codex" ] && echo 1 || echo 0)"
+pcall clear >/dev/null
+check "clear sin arg borra phoenix-usage.json" 0 "$([ -f "$PHOME/.claude/phoenix-usage.json" ] && echo 1 || echo 0)"
+printf '{"pct_used": 60, "as_of": "2026-12-20T00:00:00Z"}\n' > "$PHOME/.claude/phoenix-usage.json"
+check "formato plano viejo aplica a claude (>0)" 1 "$(awk -v v="$(pcall claude)" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
+check "formato plano viejo no aplica a codex (0.00)" "0.00" "$(pcall codex)"
+pcall clear >/dev/null
+mkdir -p "$PHOME/.codex/sessions/2026/12/20"
+NOW_TS=$(date +%s)
+printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":50.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS + 302400))" \
+  > "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+check "codex lee rate_limits semanal del rollout (~1.00)" "1.00" "$(pcall codex)"
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.codex"
+printf '{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":90.0,"window_minutes":10080,"resets_at":%s}}}}\n' "$((NOW_TS - 60))" \
+  > "$PHOME/.codex/sessions/2026/12/20/rollout-test.jsonl"
+check "rollout vencido cae a ledger (0.00)" "0.00" "$(pcall codex)"
+printf '%s\tgemini\tBUILDER\t240000000\n' "$NOW_TS" > "$PHOME/.claude/cache/phoenix-ledger.tsv"
+rm -f "$PHOME/.claude/.phoenix-pressure.cache.gemini"
+check "gemini calcula presión desde ledger local (>0)" 1 "$(awk -v v="$(pcall gemini)" 'BEGIN{print (v+0 > 0) ? 1 : 0}')"
 
 echo "fallos: $FAILS"; [ "$FAILS" -eq 0 ]
