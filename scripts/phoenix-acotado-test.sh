@@ -178,6 +178,30 @@ check "  ...aunque se quite Riesgo" 4 "$(sed '/^Riesgo/d' "$REPO/spec.md" > "$T/
 pass_reply
 check "PHOENIX_ROUNDS_RESET reabre" 0 "$(PHOENIX_ROUNDS_RESET=1 review)"
 
+# --- un FAIL pendiente no se borra por el camino Trivial
+new_repo Estándar "sí" "true"; fail_reply; review >/dev/null; rm -f "$T/calls"
+check "'-' tras un FAIL no da PASS" "3 0" "$(review -) $(calls)"
+check "  ...sin registro de PASS" 0 "$([ -f "$(rec)" ] && echo 1 || echo 0)"
+printf 'Nivel: Trivial\n' > "$REPO/triv.md"; commit
+check "otro spec Trivial tampoco" "3 0" "$(review triv.md) $(calls)"
+check "PHOENIX_ROUNDS_RESET lo libera una persona" 0 "$(PHOENIX_ROUNDS_RESET=1 review -)"
+# --- un contrato con varios niveles sólo es Trivial si todos lo son
+new_repo Trivial "" "true"; printf 'Nivel: Completo\nR2: otra\n' >> "$REPO/spec.md"; commit
+check "Trivial mezclado con Completo se juzga" "0 1" "$(review) $(calls)"
+# --- formato y tamaño
+new_repo Estándar "" "true"
+raw_reply '## BLOQUEANTES\n1. a.txt:1\nUso: exportar\nReproducir: cat a.txt\nSe pierde: el reporte'
+check "encabezado en plural bloquea" 3 "$(review)"
+new_repo Estándar "" "true"
+raw_reply '[BLOQUEANTE] a.txt:1\nUso: exportar\nReproducir: cat a.txt\nSe pierde: el reporte'
+check "etiqueta entre corchetes bloquea" 3 "$(review)"
+new_repo Trivial "sí" "true"; head -c 70000 /dev/zero | tr '\0' 'x' | fold -w 80 >> "$REPO/spec.md"; commit
+check "Riesgo se lee en un spec grande" "0 1" "$(review) $(calls)"
+
+new_repo Estándar "" "true"; head -c 100000 /dev/zero | tr '\0' 'y' | fold -w 80 > "$REPO/grande.txt"; head -c 40000 /dev/zero | tr '\0' 'x' | fold -w 80 >> "$REPO/spec.md"; commit
+check "diff y spec grandes aún llegan al juez" "0 1" "$(review) $(calls)"
+check "  ...avisando del recorte" 1 "$(has 'DIFF RECORTADO' "$T/args")"
+
 # --- R12: medición
 new_repo Estándar "" "true"; review >/dev/null
 check "línea de 10 campos" 10 "$(awk -F'\t' 'END{print NF}' "$T/medicion.tsv")"

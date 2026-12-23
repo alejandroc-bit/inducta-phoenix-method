@@ -80,7 +80,8 @@ for name in $(names); do
   git merge -q --no-ff -m "integra px/$name" "px/$name" ||
     die "conflicto al integrar px/$name: resuélvelo y haz commit (o git merge --abort) y vuelve a correr --integrate"
 done
-mkdir -p specs && cat "$TASKS"/*.md > specs/_integracion.md
+# La línea de nivel propia evita que una sola tarea Trivial deje la integración sin juez final.
+mkdir -p specs && { printf 'Nivel: Completo\n\n'; cat "$TASKS"/*.md; } > specs/_integracion.md
 git add specs/_integracion.md && { git diff --cached --quiet || git commit -qm "integra: contrato conjunto"; }
 PHOENIX_BASE="$START" PHOENIX_ROUNDS_RESET=1 "$ROUTER" REVIEWER specs/_integracion.md "$REPO"
 RC=$?

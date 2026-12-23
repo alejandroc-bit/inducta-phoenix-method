@@ -61,7 +61,7 @@ bloqueante_completo() {
         t = parte[i]
         sub(/^[[:space:]#>|*+-]*/, "", t); sub(/^[0-9]+[.)][[:space:]]*/, "", t)
         low = tolower(t); k = ""
-        if (low ~ /^bloqueante([^a-z]|$)/) { cierra(); dentro = 1; split("", d); falta = ""; continue }
+        if (low ~ /^\[?bloqueantes?([^a-z]|$)/) { cierra(); dentro = 1; split("", d); falta = ""; continue }
         if (low ~ /^(nota|notas|verdict)([^a-z]|$)/) { cierra(); dentro = 0; continue }
         if (low ~ /^uso( [^:]*)?:/) k = "u"
         else if (low ~ /^((c(o|ó)mo )?reproducir|reproducci(o|ó)n)[^:]*:/) k = "r"
@@ -181,8 +181,11 @@ if [ "$TIER" = "REVIEWER" ]; then
     if [ -z "$SPEC_ABS" ]; then
       NIVEL_TRIVIAL=1
     else
-      printf '%s\n' "$CONTRACT" | grep -E '^[[:space:]#>*_-]*Nivel[*_]*:[*_[:space:]]*Trivial' | grep -qv '|' && NIVEL_TRIVIAL=1
-      printf '%s\n' "$CONTRACT" | grep -qE '(^|[.|])[[:space:]#>*_-]*Riesgo[*_]*:[*_[:space:]]*(s|S)(i|I|í|Í)([^[:alpha:]]|$)' && RIESGO=1
+      # Trivial sólo si TODAS las líneas de nivel lo son: un contrato conjunto trae varias.
+      NIVELES=$(grep -E '^[[:space:]#>*_-]*Nivel[*_]*:' <<<"$CONTRACT" || true)
+      [ -n "$NIVELES" ] && ! grep -qvE 'Nivel[*_]*:[*_[:space:]]*Trivial[^|]*$' <<<"$NIVELES" && NIVEL_TRIVIAL=1
+      # Sin tubería: con pipefail, grep -q cortaría a printf en un spec grande y el riesgo se perdería.
+      <<<"$CONTRACT" grep -qE '(^|[.|])[[:space:]#>*_-]*Riesgo[*_]*:[*_[:space:]]*(s|S)(i|I|í|Í)([^[:alpha:]]|$)' && RIESGO=1
       SEEN="$STATE/acotado-$BRANCH--$(printf '%s' "$SPEC_REL" | git hash-object --stdin)"
     fi
   fi
@@ -328,6 +331,15 @@ if [ "$TIER" = "REVIEWER" ]; then
         SIN_JUEZ="tests-after-fail"
       fi
     elif [ "$NIVEL_TRIVIAL" = "1" ] && [ "$RIESGO" = "0" ]; then
+      # Un FAIL pendiente en la rama no se borra llamando Trivial al cambio.
+      H='????????????????????????????????????????'
+      [ "${PHOENIX_ROUNDS_RESET:-0}" = "1" ] && rm -f "$STATE/acotado-$BRANCH--"$H
+      for f in "$STATE/acotado-$BRANCH--"$H; do
+        [ -f "$f" ] || continue
+        echo "[ARREGLO] Hay un FAIL pendiente en esta rama: revisa el arreglo con el spec que reprobó, no como Trivial." >&2
+        sed '1,3d' "$f"
+        exit 3
+      done
       SIN_JUEZ="tests"
     fi
     # Un comando por línea del primer bloque ``` bajo "## Comandos de prueba".
@@ -363,7 +375,7 @@ if [ "$ACOTADO" = "1" ]; then
     RC=$(cat "$COPY_ROOT/prueba-$N.rc" 2>/dev/null || echo 1)
     [ "$RC" = "0" ] || RED=1
     TEST_OUT="$TEST_OUT\$ $cmd   (exit $RC)
-$(tail -n 80 "$COPY_ROOT/prueba-$N.log" | tail -c 6000 | tr -d '\000')
+$(tail -n 80 "$COPY_ROOT/prueba-$N.log" | tail -c 6000 | LC_ALL=C tr -d '\000')
 "
   done <<< "$CMDS"
   SECS=$(($(date +%s) - T0))
@@ -383,14 +395,22 @@ $(tail -n 80 "$COPY_ROOT/prueba-$N.log" | tail -c 6000 | tr -d '\000')
     exit 0
   fi
   # El expediente: reglas, juez.md, spec, diff y salida de pruebas. Va en un solo argumento: hay que acotarlo.
-  git diff --no-ext-diff "$BASE_SHA" "$HEAD_SHA" | tr -d '\000' > "$COPY_ROOT/diff"
-  if [ "$(wc -c < "$COPY_ROOT/diff")" -le 60000 ]; then
+  # El spec no se repite en el diff: ya va como contrato.
+  git diff --no-ext-diff "$BASE_SHA" "$HEAD_SHA" -- ":(top)" ${SPEC_REL:+":(top,exclude,literal)$SPEC_REL"} | LC_ALL=C tr -d '\000' > "$COPY_ROOT/diff"
+  # Linux admite 128 KB por argumento: el diff se queda con lo que dejen las demás partes.
+  FIJO=$(printf '%s' "$RULES$JUEZ$CONTRACT" | wc -c)
+  PRUEBAS=$(printf '%s' "$TEST_OUT" | tail -c 30000 | wc -c)
+  PREVIO=0; [ -z "$PRIOR_SHA" ] || PREVIO=$(sed '1,3d' "$SEEN" | head -c 12000 | wc -c)
+  DIFF_MAX=$((115000 - FIJO - PRUEBAS - PREVIO))
+  [ "$DIFF_MAX" -le 60000 ] || DIFF_MAX=60000
+  [ "$DIFF_MAX" -ge 4000 ] || die "El expediente no cabe: el spec y docs/juez.md son demasiado grandes (divide el spec)."
+  if [ "$(wc -c < "$COPY_ROOT/diff")" -le "$DIFF_MAX" ]; then
     DIFF=$(cat "$COPY_ROOT/diff")
   else
-    DIFF="$(head -c 60000 "$COPY_ROOT/diff" | sed '$d')
+    DIFF="$(head -c "$DIFF_MAX" "$COPY_ROOT/diff" | sed '$d')
 
 [DIFF RECORTADO. Lo que falta: \`git diff $BASE_SHA $HEAD_SHA -- <archivo>\`. Todos los archivos tocados:]
-$(git diff --stat=120 "$BASE_SHA" "$HEAD_SHA" | tail -c 6000)"
+$(git diff --stat=120 "$BASE_SHA" "$HEAD_SHA" | tail -c 3000)"
   fi
   PROMPT="$RULES
 
