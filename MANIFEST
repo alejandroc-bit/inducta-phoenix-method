@@ -22,3 +22,8 @@ agents/batch-worker.md
 agents/feature-builder.md
 agents/logic-reviewer.md
 agents/test-runner.md
+phoenix-reviewer-acotado.md
+scripts/phoenix-acotado-test.sh
+scripts/phoenix-skeleton.sh
+scripts/phoenix-context-size.sh
+scripts/phoenix-skeleton-test.sh

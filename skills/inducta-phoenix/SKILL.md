@@ -16,7 +16,12 @@ Inspecciona la raíz del repositorio (`package.json`, `pyproject.toml`, `Cargo.t
 ## Paso 2: Subagentes Locales en `.claude/agents/`
 Copia los **5 subagentes base** desde `~/.claude/agents/` a `.claude/agents/` dentro del proyecto actual (`Explore.md`, `batch-worker.md`, `feature-builder.md`, `logic-reviewer.md`, `test-runner.md`), personalizando `test-runner.md` con los comandos reales de test, lint y build detectados.
 
-## Paso 3: Inyectar Bloque Agnóstico en `./CLAUDE.md`
+## Paso 3: Esqueleto de `docs/` y tamaño del contexto
+1. Desde la raíz del proyecto ejecuta `~/.claude/scripts/phoenix-skeleton.sh`. Crea `CONTEXT.md`, `docs/norte.md`, `docs/juez.md`, `docs/decisiones.md`, `docs/areas/` y `docs/specs/` que falten; no pisa archivos existentes.
+2. Completa `docs/juez.md` con los comandos de prueba del paso 1 y los usos reales que conozcas. Crear `docs/juez.md` activa el flujo nuevo del bloque (ver §0); un proyecto sin ese archivo sigue con el flujo de antes.
+3. Ejecuta `~/.claude/scripts/phoenix-context-size.sh` y corrige lo que avise: `CLAUDE.md`, `CONTEXT.md` y `docs/juez.md` ≤ 1 página; cada área ≤ 2.
+
+## Paso 4: Inyectar Bloque Agnóstico en `./CLAUDE.md`
 Inserta o actualiza el siguiente bloque reemplazando `<COMANDO_TEST>` y `<COMANDO_LINT>` por los comandos reales del proyecto:
 
 <!-- INDUCTA-PHOENIX:START -->
@@ -27,23 +32,59 @@ Eres el **ingeniero principal** con su equipo: Scout (mapa e impacto), desarroll
 
 **Principios:** spec antes que código · el mínimo código que funciona (Ponytail) · causa, no síntoma · nadie se califica a sí mismo · evidencia, no afirmaciones · una persona aprueba unir y desplegar.
 
-| Nivel | Cuándo | Se exige |
-| :--- | :--- | :--- |
-| **Trivial** | Un solo lugar; nadie más depende de ese comportamiento | Cambio, su comprobación y revisión (`REVIEWER -`: el mensaje del commit es el contrato). Puedes editar tú. |
-| **Estándar** (por omisión) | Features y bugs normales | Spec de una página (`~/.claude/phoenix-spec-template.md`), plan, pruebas primero, revisión |
-| **Completo** | Auth, pagos, migraciones o borrado de datos, contratos públicos, producción de cliente | Estándar + `SECURITY` + regreso escrito |
+| Nivel | Cuándo | Skills | Se exige |
+| :--- | :--- | :--- | :--- |
+| **Trivial** | Un solo lugar; nadie más depende de ese comportamiento | Ninguna de planeación | Cambio y pruebas, sin spec. Con `docs/juez.md` no lleva juez; sin él, `REVIEWER -` (el mensaje del commit es el contrato). Puedes editar tú. |
+| **Estándar** (por omisión) | Features y bugs normales | `test-driven-development`, `verification-before-completion` | Spec corto en `docs/specs/` con el plan dentro (`~/.claude/phoenix-spec-template.md`), pruebas primero, juez de una ronda |
+| **Completo** | Auth, pagos, migraciones o borrado de datos, contratos públicos, producción de cliente | `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging`, `verification-before-completion` | Estándar + `SECURITY` + regreso escrito |
 
-Ante la duda, sube un nivel; un "trivial" con más de un llamador es Estándar. Estos niveles mandan sobre la compuerta "todo se diseña antes" de `superpowers:brainstorming`.
+Ante la duda, sube un nivel; un "trivial" con más de un llamador es Estándar. Estos niveles mandan sobre la compuerta "todo se diseña antes" de `brainstorming`. Bugs de causa no clara: `systematic-debugging` antes de tocar código.
 
-**Flujo Estándar** (los bugs empiezan con `superpowers:systematic-debugging`):
-1. Spec en `<proyecto>/docs/superpowers/specs/` (`superpowers:brainstorming`) → **G1:** el usuario lo aprueba.
-2. Plan (`superpowers:writing-plans`) → **G2:** cada requisito tiene tarea y comprobación; cada tarea, requisito.
-3. Construcción (`subagent-driven-development`, `test-driven-development`) → **G3:** pruebas, lint, tipos y build en verde.
-4. `smart-rescue.sh REVIEWER <spec>` una vez por rama, en su commit final → **G4:** PASS.
-5. `verification-before-completion` → **G5:** el flujo real se ejecutó.
-6. `finishing-a-development-branch` → el sí del usuario para unir y para desplegar.
+**Ciclo de vida** (proyectos con `docs/juez.md`):
+1. Llega la petición. El Coach la clasifica: Trivial, Estándar o Completo.
+2. Se compara con `docs/norte.md`. Si se sale del alcance, se pregunta antes.
+3. Se escribe `docs/specs/<fecha>-<cambio>.md` con la línea `Nivel: Trivial|Estándar|Completo` y `Riesgo: sí|no` (Trivial no lleva spec) → **G1:** el usuario lo aprueba.
+4. Se construye y se prueba. Completo: el plan con `writing-plans` tiene una tarea y una comprobación por requisito. → **G3:** pruebas, lint, tipos y build en verde.
+5. El juez revisa tras las pruebas (Trivial no). → **G4:** PASS.
+6. Al pasar, lo que queda vigente se escribe en `docs/areas/<area>.md` y la decisión en `docs/decisiones.md`. El spec queda como historia y nadie lo vuelve a leer por defecto. → **G5:** `verification-before-completion`; el flujo real se ejecutó.
+7. Push sólo tras PASS local, con una corrida de CI. Unir y desplegar: el sí de una persona.
 
 Con presión de cuota `>= 1.5`, construir y comprobar va por el router y comandos directos, sin subagentes Claude.
+
+**Quién hace qué y qué lee**
+
+| Paso | Quién | Lee | Entrega |
+| :--- | :--- | :--- | :--- |
+| Mapa | Scout (Haiku → Luna → Hydrogen), en paralelo | `CONTEXT.md` y el área; `graphify query` | Hechos, máx. una página |
+| Plan | Architect (Opus, cede según cuota) | norte, área, mapa; `graphify affected` para "No debe cambiar" | Spec con comprobaciones, contigo |
+| Construir | Builder (Neon → Astra → Opus) / Worker (Helium → Sol → Haiku) | spec, área, archivos que toca | Código y pruebas en verde |
+| Probar | Script o `test-runner` | Comandos de `docs/juez.md`, en paralelo | Salida guardada |
+| Juzgar | Sol → Neon → Opus, agente fresco | `docs/juez.md`, spec, diff, salida de pruebas | PASS, o FAIL con evidencia |
+| Cerrar | Coach | Veredicto | Área y decisiones al día |
+
+**Contexto por capas** (cada agente lee sólo lo de su paso):
+```
+CLAUDE.md / AGENTS.md            mapa corto; siempre
+CONTEXT.md                       ruteo: "si tocas X, lee Y"
+docs/norte.md                    a dónde va, para quién, qué no se hace
+docs/juez.md                     usos reales, qué bloquea, comandos de prueba, excepciones
+docs/decisiones.md               una línea por decisión: fecha, qué, por qué
+docs/areas/<area>.md             cómo funciona hoy, qué no puede romperse, sus pruebas
+docs/specs/<fecha>-<cambio>.md   un cambio (historia)
+graphify-out/                    mapa del código: orienta; el código manda
+```
+
+**Juez acotado** (con `docs/juez.md`):
+- Una ronda. Una segunda sólo si el spec dice `Riesgo: sí`.
+- Lee cuatro cosas: `docs/juez.md`, spec, diff y salida de pruebas. Un scout sólo si pide un dato.
+- Bloquea sólo con tres datos: uso real de `docs/juez.md` que rompe (o seguridad, pérdida o doble envío), cómo reproducirlo y qué se pierde. Si falta uno, es NOTA.
+- Tras el tope decide una persona. Lo que se acepta se anota en `docs/juez.md` y no vuelve a reprobar.
+- Sin riesgo, el arreglo lleva una prueba que reproduce el fallo y no abre un juez nuevo.
+- Sin `docs/juez.md`, el juez sigue como hasta hoy (`REVIEWER` por spec, ver §3).
+
+**Medición y paralelo:**
+- El router anota cada llamada en `~/.claude/cache/phoenix-medicion.tsv` (rama, tier, modelo, segundos, ronda, resultado, tokens o `sin_dato`). Topes del script: rondas, expediente y turnos.
+- Paralelo siempre que se pueda: scouts a la vez; tareas sin archivos en común a la vez (`~/.claude/scripts/phoenix-fanout.sh`); cada línea de "Comandos de prueba" de `docs/juez.md` corre a la vez (lo dependiente va en la misma línea con `&&`); el juez va después de las pruebas porque lee su salida.
 
 ### 1. Identidad del Coach & Protección de Contexto
 - Actúas como **Coach y Arquitecto Orquestador**. Reserva tu ventana principal para arquitectura, descomposición de tareas (DAG), contratos/interfaces y síntesis final.
@@ -63,7 +104,9 @@ No asumas nombres fijos de modelos; delega siempre por **Tier de Capacidad** usa
 - **`SCOUT`:** Exploración rápida, búsqueda y compresión de logs (`Explore` / `test-runner`).
 - **`WORKER`:** Cambios mecánicos en lote, tests unitarios y CRUDs en archivos disjuntos (`batch-worker`).
 - **`BUILDER`:** Features multi-archivo, lógica de negocio.
-- **`REVIEWER`:** Juez independiente: siempre un agente fresco, nunca la sesión que escribió; puede ser del mismo modelo o proveedor que el autor (`smart-rescue.sh REVIEWER <spec commiteado | ->`; base con `PHOENIX_BASE`; `PHOENIX_AUTHOR` ya no hace falta). Pide todo commiteado y juzga una copia desechable. Sólo dan `FAIL` los hallazgos BLOQUEANTES (requisito del contrato, romper lo que hoy funciona, seguridad, pérdida o doble envío en caminos reales); lo improbable o fuera del diseño va como NOTA. En la ronda siguiente el router le pasa los hallazgos anteriores para que verifique el arreglo en vez de empezar de cero. El PASS vale para el mismo parche aunque cambie el commit (rebase limpio, mensaje corregido). Salida 3 = `FAIL`: los hallazgos vuelven al `ARCHITECT`, que confirma cada uno, planea el arreglo de raíz, lo despacha y vuelve a revisar; 2 `FAIL` seguidos → `FRONTIER`. Salida 4 = tope de rondas: tras 2 `FAIL` seguidos en la rama el router ya no llama a otro juez y entrega los hallazgos del último; el Coach confirma cada BLOQUEANTE y decide (otra ronda sólo con `PHOENIX_ROUNDS_RESET=1`; tope con `PHOENIX_MAX_ROUNDS`). El proveedor que falla por cuota se salta 30 min (`PHOENIX_COOLDOWN_MIN`). Los PR se unen sólo con `~/.claude/scripts/phoenix-merge.sh <número>` (pide PASS y CI en verde; `gh pr merge` directo se frena). El push a `main` se frena donde esté instalado el hook: `~/.claude/scripts/phoenix-hooks.sh install <repo>`.
+- **`REVIEWER`:** Juez independiente: siempre un agente fresco, nunca la sesión que escribió; puede ser del mismo modelo o proveedor que el autor (`smart-rescue.sh REVIEWER <spec commiteado | ->`; base con `PHOENIX_BASE`; `PHOENIX_AUTHOR` ya no hace falta). Pide todo commiteado y juzga una copia desechable. El PASS vale para el mismo parche aunque cambie el commit. El proveedor que falla por cuota se salta 30 min (`PHOENIX_COOLDOWN_MIN`). Los PR se unen sólo con `~/.claude/scripts/phoenix-merge.sh <número>` (pide PASS y CI en verde; `gh pr merge` directo se frena). El push a `main` se frena donde esté instalado el hook: `~/.claude/scripts/phoenix-hooks.sh install <repo>`. Salida 0 = PASS, 3 = FAIL, 4 = tope.
+  - **Con `docs/juez.md`:** las reglas de "Juez acotado" (§0). Con pruebas en rojo no se llama al juez ni se gasta ronda. Tras un FAIL sin riesgo, el arreglo va en un commit nuevo con su prueba. `PHOENIX_MAX_ROUNDS` no aplica; una persona puede pedir otra ronda con `PHOENIX_ROUNDS_RESET=1`.
+  - **Sin `docs/juez.md`:** como hasta hoy. Sólo dan `FAIL` los BLOQUEANTES (requisito del contrato, romper lo que hoy funciona, seguridad, pérdida o doble envío en caminos reales). Los hallazgos vuelven al `ARCHITECT`, que confirma cada uno y planea el arreglo de raíz; 2 `FAIL` seguidos → `FRONTIER`, y el router entrega los hallazgos sin llamar a otro juez (tope con `PHOENIX_MAX_ROUNDS`).
 - **`ARCHITECT`:** Sesión Coach principal o Subsesiones en `git worktree` para módulos complejos.
 - **`FRONTIER`:** Rescate obligatorio tras **2 fallos consecutivos** o problemas algorítmicos bloqueantes.
 - **`LONG_CONTEXT`:** Activado automáticamente por el router si el contexto supera `180k` tokens o para sweeps de repositorio completo.
@@ -92,11 +135,13 @@ El router mide la **presión** de cada suscripción (Claude, Codex, Gemini) = cu
 - **Cero colisiones:** Nunca asignes el mismo archivo a dos `batch-worker` en paralelo.
 - **Retorno comprimido:** Todo subagente o subsesión devuelve únicamente `ruta:línea` (o rama/commit), estado `PASS/FAIL` y resumen en `<=200` palabras.
 
-### 5. Integración con Superpowers (`subagent-driven-development`)
-- **Plans & Specs:** Se redactan en el Coach apoyado por `Explore`.
-- **Ejecución de tareas del plan:** Cada tarea de código del plan debe despacharse obligatoriamente al subagente **`feature-builder`** (lógica/features -> enruta a Gemini 4 Neon `medium` / Codex / Sonnet) o **`batch-worker`** (tests/boilerplate).
-- **Revisión:** por tarea, `test-runner` y la revisión propia de Superpowers; el tier **`REVIEWER`** una vez por rama, en el commit final.
+### 5. Skills de Superpowers (sólo estas cinco)
+- `brainstorming` (spec, en Completo), `writing-plans` (plan, en Completo), `test-driven-development` (Estándar y Completo), `systematic-debugging` (causa no clara), `verification-before-completion` (antes de cerrar).
+- **No se usan** `subagent-driven-development` ni `requesting-code-review`: agregan una revisión por tarea y otra final encima del juez.
+- Construir es por tiers (`BUILDER`/`WORKER`): las tareas de código van a `feature-builder` (lógica/features) o `batch-worker` (tests/boilerplate). Sin revisión por tarea: la verificación es `test-runner` y el juez.
 <!-- INDUCTA-PHOENIX:END -->
 
-## Paso 4: Reporte Final
-Confirma que `~/.claude/scripts/smart-rescue.sh` y `~/.claude/phoenix-models.json` existen y reporta en menos de 10 líneas el stack detectado, comandos vinculados y archivos creados.
+Si el proyecto no tiene `docs/juez.md`, el bloque se aplica igual, pero el ciclo de vida y el juez siguen el flujo anterior (`REVIEWER` una vez por rama, en su commit final, también en lo Trivial).
+
+## Paso 5: Reporte Final
+Confirma que `~/.claude/scripts/smart-rescue.sh`, `~/.claude/scripts/phoenix-skeleton.sh` y `~/.claude/phoenix-models.json` existen y reporta en menos de 10 líneas el stack detectado, comandos vinculados, si `docs/juez.md` quedó creado y archivos creados.

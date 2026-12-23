@@ -11,3 +11,7 @@
 - **Gemini orquestador (por defecto):** todo llamado a Neon corre como orquestador (`gemini-pro-orchestrator-neon`, sin effort) y delega la ejecución en workers Helium high; `GEMINI_ORCH=0` lo llama directo. **Orden adaptativo:** cada tier se reordena por la presión semanal de cada suscripción (Claude, Codex, Gemini) para usar las tres parejo (`phoenix-pressure.sh <proveedor>`).
 - Ventana principal sagrada: nada de archivos >200 líneas ni logs completos en el hilo; exploración y tests van a `Explore` / `test-runner`.
 - Cada proyecto lleva el bloque completo `INDUCTA-PHOENIX` en su `CLAUDE.md` (instalado con `/inducta-phoenix`).
+- Con `docs/juez.md` en el proyecto: contexto por capas (CLAUDE.md → CONTEXT.md → docs/); el juez es una ronda (segunda sólo con `Riesgo: sí`) y reemplaza las reglas de rondas de arriba. Trivial: sólo pruebas.
+- Skills Phoenix: sólo `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging` y `verification-before-completion`. Nunca `subagent-driven-development` ni `requesting-code-review`.
+- Paralelo siempre que se pueda: scouts a la vez, tareas sin archivos en común con `phoenix-fanout.sh`, comandos de prueba a la vez y el juez después.
+- Push sólo tras PASS local y una corrida de CI; el mapa del código es `graphify-out/` y el código manda.

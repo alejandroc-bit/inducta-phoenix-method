@@ -9,9 +9,12 @@ Lo usamos todos los días en [Inducta](https://inducta.io). Es nuestro primer ap
 - **Router por niveles.** `smart-rescue.sh <NIVEL> <prompt>` elige el modelo según `phoenix-models.json`. Niveles: `SCOUT`, `WORKER`, `BUILDER`, `REVIEWER`, `ARCHITECT`, `FRONTIER`, `LONG_CONTEXT`, `SECURITY`.
 - **Relevo.** Si un proveedor falla, pasa al siguiente. El que falla por cuota se salta 30 minutos.
 - **Uso parejo.** El orden de cada tier se adapta a la presión semanal de cada suscripción (Claude, Codex, Gemini): el primer lugar cede si va más acelerado que el siguiente. Codex se lee de su propia cuota; para Claude y Gemini puedes fijar el dato real con `phoenix-pressure.sh set <proveedor> <pct>`.
-- **Juez independiente.** Ningún cambio está hecho sin `smart-rescue.sh REVIEWER <spec>`: un agente fresco juzga el commit contra el contrato, en una copia desechable. Sólo los hallazgos bloqueantes dan FAIL. Tras 2 FAIL seguidos el router se detiene y decide una persona.
-- **Compuertas.** `phoenix-pre-push.sh` y `phoenix-merge.sh` frenan lo que no tiene PASS.
-- **Sesiones en paralelo.** `phoenix-fanout.sh <carpeta_de_tareas>` corre una sesión por tarea, cada una en su propio worktree con su constructor y su juez, y luego integra con un juez final.
+- **Juez acotado.** Un agente fresco juzga el commit en una copia desechable. Con `docs/juez.md` el juez es una ronda; una segunda sólo si el spec dice `Riesgo: sí`. Sólo bloquea con un uso real que rompe, cómo reproducirlo y qué se pierde; lo demás es NOTA. Tras el tope decide una persona. Sin `docs/juez.md` el juez sigue como antes.
+- **Contexto por capas.** `CLAUDE.md` (mapa) → `CONTEXT.md` (ruteo) → `docs/` (norte, juez, decisiones, áreas, specs). Cada agente lee sólo lo de su paso. `phoenix-skeleton.sh` crea el esqueleto sin pisar nada y `phoenix-context-size.sh` avisa si el contexto crece de más.
+- **Skills acotadas.** Sólo `brainstorming`, `writing-plans`, `test-driven-development`, `systematic-debugging` y `verification-before-completion`, según el nivel (Trivial, Estándar, Completo). No usa `subagent-driven-development` ni `requesting-code-review`.
+- **Mapa y medición.** `graphify-out/` mapea el código (scouts con `graphify query`, plan con `graphify affected`). El router anota cada llamada en `~/.claude/cache/phoenix-medicion.tsv`.
+- **Compuertas.** `phoenix-pre-push.sh` y `phoenix-merge.sh` frenan lo que no tiene PASS. El push sólo va tras PASS local y una corrida de CI.
+- **Sesiones en paralelo.** Siempre que se pueda: `phoenix-fanout.sh <carpeta_de_tareas>` corre una sesión por tarea, cada una en su propio worktree con su constructor y su juez, y luego integra con un juez final. Los comandos de prueba de `docs/juez.md` también corren a la vez.
 - **Selección de modelos con datos.** La skill `inducta-phoenix-actualize` ordena los niveles con el índice público de agentes de código de Artificial Analysis (puntaje contra costo).
 
 ## Requisitos
@@ -88,7 +91,7 @@ No gastan cuota: usan modelos simulados y entornos temporales, y deben terminar 
 
 ## Estado
 
-Las pruebas cubren el instalador y el router con modelos simulados. Las sesiones en paralelo, el modo orquestador de Gemini (Neon siempre orquesta y delega en Helium; `GEMINI_ORCH=0` lo llama directo) y el orden adaptativo por cuota son nuevos y todavía tienen poco uso real.
+Las pruebas cubren el instalador y el router con modelos simulados. El contexto por capas y el juez acotado aún no tienen corridas en un proyecto piloto. Las sesiones en paralelo, el modo orquestador de Gemini (Neon siempre orquesta y delega en Helium; `GEMINI_ORCH=0` lo llama directo) y el orden adaptativo por cuota son nuevos y todavía tienen poco uso real.
 
 ## Licencia
 

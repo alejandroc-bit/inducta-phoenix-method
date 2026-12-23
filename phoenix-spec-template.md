@@ -1,6 +1,7 @@
 # <Nombre del cambio>
 
 Nivel: Estándar | Completo. Una página en Estándar.
+<!-- Trivial no lleva spec. Si toca seguridad, pagos o envíos, agrega una línea "Riesgo: sí" (el juez da segunda ronda). -->
 
 ## Objetivo
 Una frase.
